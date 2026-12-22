@@ -15,10 +15,10 @@ data_sources = ["New York Fed's primary dealer list", "CRSP/Compustat data", "WR
 [Palhares2012]
 title = "Cash-Flow Maturity and Risk Premia in CDS Markets"
 authors = "Diogo Palhares"
-year = 2012
+year = 2014
 description = "The paper constructs CDS returns and analyzes risk premia in CDS markets."
 empirical_facts = [
-    "CDS returns can be constructed from spread changes and duration.",
-    "There are significant risk premia in CDS markets across different tenors and credit quality.",
+    "CDS returns can be constructed from spread changes and risky duration.",
+    "Average returns to selling CDS protection fall with the tenor and rise with credit risk.",
 ]
 data_sources = ["Markit CDS data"]

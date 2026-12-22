@@ -22,10 +22,10 @@ def generate_cds_returns_chart():
         x="ds",
         y="y",
         color="unique_id",
-        title="CDS Portfolio Returns",
+        title="Monthly Excess Returns to Selling CDS Protection",
         labels={
             "ds": "Date",
-            "y": "Return",
+            "y": "Excess return",
             "unique_id": "Portfolio"
         }
     )
@@ -64,10 +64,10 @@ def generate_cds_cumulative_returns_chart():
         x="ds",
         y="cumulative",
         color="unique_id",
-        title="CDS Portfolio Cumulative Returns",
+        title="Cumulative Excess Returns to Selling CDS Protection",
         labels={
             "ds": "Date",
-            "cumulative": "Cumulative Return (Growth of $1)",
+            "cumulative": "Cumulative excess return (start = 1)",
             "unique_id": "Portfolio"
         }
     )

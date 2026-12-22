@@ -2,8 +2,7 @@
 """
 # CDS Returns Summary
 
-This notebook summarizes the CDS portfolio returns calculated following
-He, Kelly, and Manela (2017) methodology.
+This notebook summarizes the monthly excess returns to selling CDS protection.
 """
 
 # %%
@@ -23,25 +22,25 @@ DATA_DIR = BASE_DIR / "_data"
 """
 ## Data Overview
 
-This pipeline produces monthly CDS portfolio returns following He, Kelly, and Manela (2017):
+The return formula is from He, Kelly, and Manela (2017); the portfolios are from Palhares (2014):
 
 - **20 portfolios**: 4 tenors (3Y, 5Y, 7Y, 10Y) × 5 credit quintiles (Q1-Q5)
 - **Tenor**: CDS contract maturity
-- **Credit quintile**: Based on 5Y spreads (Q1=safest, Q5=riskiest)
+- **Credit quintile**: Based on the last 5Y spread of the previous month (Q1=safest, Q5=riskiest)
 
 ### CDS Return Formula
 
 $$
-\\text{CDS Return}_t = \\frac{\\text{CDS}_{t-1}}{250} + \\Delta \\text{CDS}_t \\times \\text{RD}_{t-1}
+\\text{CDS Return}_t = \\frac{\\text{CDS}_{t-1}}{250} - \\Delta \\text{CDS}_t \\times \\text{RD}_{t-1}
 $$
 
 Where:
-- First term: Carry return (daily accrual)
-- Second term: Spread change × Risky duration
+- First term: Premium that the seller of protection earns in one day
+- Second term: Loss of the seller when the spread rises (RD is the risky duration)
 
 ### Data Sources
 
-- WRDS Markit CDS data (USD contracts, XR restructuring clause)
+- WRDS Markit CDS data (US names, USD contracts, XR restructuring clause)
 - Federal Reserve zero-coupon yield curve (GSW model)
 - FRED Treasury yields for short maturities
 """
@@ -98,7 +97,7 @@ for ax, (port_id, label) in zip(axes.flat, portfolios):
     if port_id in portfolio_wide.columns:
         ax.plot(portfolio_wide.index, portfolio_wide[port_id], alpha=0.7)
         ax.set_title(f'{label}')
-        ax.set_ylabel('Monthly Return')
+        ax.set_ylabel('Monthly Excess Return')
         ax.grid(True, alpha=0.3)
         ax.axhline(y=0, color='r', linestyle='--', alpha=0.5)
 
@@ -120,8 +119,8 @@ for col in quintile_cols:
         cumret = (1 + portfolio_wide[col]).cumprod() - 1
         ax.plot(portfolio_wide.index, cumret, label=col, alpha=0.8)
 
-ax.set_title('Cumulative Returns: 5Y CDS by Credit Quintile')
-ax.set_ylabel('Cumulative Return')
+ax.set_title('Cumulative Excess Returns: 5Y CDS by Credit Quintile')
+ax.set_ylabel('Cumulative Excess Return')
 ax.legend()
 ax.grid(True, alpha=0.3)
 ax.axhline(y=0, color='r', linestyle='--', alpha=0.3)
@@ -169,16 +168,16 @@ df_contracts.describe()
 | Variable | Description |
 |----------|-------------|
 | unique_id | Portfolio identifier (e.g., 5Y_Q1 = 5-year tenor, quintile 1) |
-| ds | Month-end date |
-| y | Monthly scaled return |
+| ds | First day of the month in which the return is earned |
+| y | Monthly excess return, scaled to the 5Y volatility of the quintile |
 
 ### Contract Returns (ftsfr_cds_contract_returns)
 
 | Variable | Description |
 |----------|-------------|
 | unique_id | Contract identifier (ticker_tenor) |
-| ds | Month-end date |
-| y | Monthly return |
+| ds | First day of the month in which the return is earned |
+| y | Monthly excess return, not scaled |
 
 ### Portfolio Naming Convention
 

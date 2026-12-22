@@ -2,8 +2,11 @@
 Create FTSFR standardized datasets for CDS returns.
 
 Outputs:
-- ftsfr_cds_portfolio_returns.parquet: Monthly CDS portfolio returns (20 portfolios: 4 tenors x 5 credit quintiles)
-- ftsfr_cds_contract_returns.parquet: Monthly CDS returns at the individual contract level
+- ftsfr_cds_portfolio_returns.parquet: 20 portfolios (4 tenors x 5 credit quintiles)
+- ftsfr_cds_contract_returns.parquet: one series per contract (ticker_tenor)
+
+`y` is the monthly excess return to selling protection. `ds` is the first day of the
+month in which the return is earned.
 """
 
 import sys

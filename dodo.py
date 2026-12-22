@@ -91,7 +91,7 @@ def task_pull_cds():
 
 
 def task_calc():
-    """Calculate CDS returns using He-Kelly formula."""
+    """Calculate monthly CDS contract and portfolio returns."""
     return {
         "actions": ["python src/calc_cds_returns.py"],
         "file_dep": [
