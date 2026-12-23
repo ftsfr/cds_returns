@@ -113,16 +113,17 @@ This needs a new pull from WRDS and has not been made. In `src/pull_markit_cds.p
 ## Requirements
 
 - WRDS account with access to Markit CDS data
-- Python 3.10+
+- Python 3.12, which uv installs if it is missing
 
 ## Setup
 
 1. Copy `.env.example` to `.env` and add your WRDS username
 2. Ensure your WRDS password is in `~/.pgpass`
-3. Install dependencies: `pip install -r requirements.txt`
-4. Run pipeline: `doit`
+3. Install [uv](https://docs.astral.sh/uv/getting-started/installation/). On the first run it installs Python and every
+   package, at the versions in `uv.lock`
+4. Run pipeline: `uv run doit`
 
-`python -m pytest tests` checks the rules on synthetic quotes, without licensed data. Two checks of the output run only when the files are on disk.
+`uv run python -m pytest tests` checks the rules on synthetic quotes, without licensed data. Two checks of the output run only when the files are on disk.
 
 ## Academic References
 

@@ -24,12 +24,7 @@ from calc_cds_returns import (  # noqa: E402
 
 DATES = pd.bdate_range("2020-01-01", "2020-04-30")
 PORTFOLIOS = ROOT / "_data" / "ftsfr_cds_portfolio_returns.parquet"
-HKM = (
-    ROOT.parent
-    / "he_kelly_manela"
-    / "_data"
-    / "He_Kelly_Manela_Factors_And_Test_Assets_monthly.csv"
-)
+HKM = ROOT / "_data" / "He_Kelly_Manela_Factors_And_Test_Assets_monthly.csv"
 
 
 def make_rates(level=0.0, dates=DATES):

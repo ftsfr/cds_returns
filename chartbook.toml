@@ -12,16 +12,16 @@ os_compatibility = [
     "Linux",
     "MacOS",
 ]
-requires_chartbook = ">=0.6.0"
+requires_chartbook = ">=0.7.1.dev0"
 
 [scripts]
-build = "doit"
+build = "uv run doit"
 
 [notebooks.summary_cds_returns]
 name = "summary_cds_returns"
 description = "Summary statistics and visualization of CDS portfolio returns"
 path = "_output/summary_cds_returns.ipynb"
-publishable = true
+publish = true
 
 [dataframes.ftsfr_cds_portfolio_returns]
 name = "ftsfr_cds_portfolio_returns"
@@ -169,7 +169,7 @@ WRDS Markit CDS data (US names, USD contracts, XR restructuring clause, Composit
 [charts.cds_returns_replication]
 name = "CDS Portfolio Returns Replication"
 description = "Monthly excess returns to selling CDS protection: 4 tenors x 5 credit quintiles"
-dataframe = "ftsfr_cds_portfolio_returns"
+depends_on = ["dataframe/ftsfr_cds_portfolio_returns"]
 path = "./_output/cds_returns_replication.html"
 tags = [
     "CDS",
@@ -199,7 +199,7 @@ Daily return = spread / 250 - spread change x risky duration
 [charts.cds_cumulative_returns]
 name = "CDS Portfolio Cumulative Returns"
 description = "Compounded monthly excess returns to selling CDS protection, by portfolio"
-dataframe = "ftsfr_cds_portfolio_returns"
+depends_on = ["dataframe/ftsfr_cds_portfolio_returns"]
 path = "./_output/cds_cumulative_returns.html"
 tags = [
     "CDS",

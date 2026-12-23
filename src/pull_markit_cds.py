@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, "./src")
 
 import pandas as pd
-import wrds
+from wrds_once import connection
 from thefuzz import fuzz
 
 import chartbook
@@ -26,7 +26,7 @@ def get_cds_data_as_dict(wrds_username=WRDS_USERNAME):
     """
     Fetches CDS data for each year from 2001 to 2023 from WRDS Markit tables.
     """
-    db = wrds.Connection(wrds_username=wrds_username)
+    db = connection(wrds_username)
     cds_data = {}
     for year in range(2001, 2024):
         table_name = f"markit.CDS{year}"
@@ -56,7 +56,6 @@ def get_cds_data_as_dict(wrds_username=WRDS_USERNAME):
         """
         print(f"  Pulling {year}...")
         cds_data[year] = db.raw_sql(query, date_cols=["date"])
-    db.close()
     return cds_data
 
 
@@ -93,7 +92,7 @@ def pull_markit_red_crsp_link(wrds_username=WRDS_USERNAME):
     Returns a table that can be used to link Markit CDS data with CRSP data.
     """
     print(">> Pulling Markit RED-CRSP link from WRDS...")
-    conn = wrds.Connection(wrds_username=wrds_username)
+    conn = connection(wrds_username)
 
     # Get red entity information
     redent = conn.get_table(library="markit", table="redent")
@@ -145,7 +144,6 @@ def pull_markit_red_crsp_link(wrds_username=WRDS_USERNAME):
         nameRatio.append(ratio)
 
     cdscrsp["nameRatio"] = nameRatio
-    conn.close()
     print(f">> Link table records: {len(cdscrsp):,}")
     return cdscrsp
 

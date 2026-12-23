@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import chartbook
+from doit.tools import run_once
 
 sys.path.insert(1, "./src/")
 
@@ -49,6 +50,8 @@ def task_config():
     return {
         "actions": [create_dirs],
         "targets": [DATA_DIR, OUTPUT_DIR],
+        # doit cannot fingerprint a folder, so without this the task would run every time.
+        "uptodate": [run_once],
         "verbosity": 2,
     }
 
@@ -85,6 +88,17 @@ def task_pull_cds():
             DATA_DIR / "markit_red_crsp_link.parquet",
             DATA_DIR / "markit_cds_subsetted_to_crsp.parquet",
         ],
+        "verbosity": 2,
+        "task_dep": ["config"],
+    }
+
+
+def task_pull_hkm():
+    """Pull the file of He, Kelly and Manela, for the comparison with their portfolios."""
+    return {
+        "actions": ["python src/pull_he_kelly_manela.py"],
+        "file_dep": ["src/pull_he_kelly_manela.py"],
+        "targets": [DATA_DIR / "He_Kelly_Manela_Factors_And_Test_Assets_monthly.csv"],
         "verbosity": 2,
         "task_dep": ["config"],
     }
