@@ -68,10 +68,12 @@ def select_quotes(cds_spreads, start_date=START_DATE, end_date=END_DATE):
     """
     Keep US names and one par spread (a decimal) per date, ticker and tenor.
 
-    The raw file can hold several spreads for the same date, ticker and tenor (senior
-    and subordinated debt, 2003 and 2014 definitions), and the pull does not keep the
-    columns that tell them apart. The lowest spread stands in for senior debt.
+    The quotes are for senior debt without restructuring. Where Markit gives both, the
+    clause with the 2014 definitions (XR14) comes before the older one (XR).
     """
+    newest_clause_first = pl.col("parspread").sort_by(
+        ["docclause", "parspread"], descending=[True, False]
+    )
     return (
         cds_spreads.lazy()
         .filter(
@@ -79,10 +81,11 @@ def select_quotes(cds_spreads, start_date=START_DATE, end_date=END_DATE):
             & (pl.col("date") <= end_date)
             & (pl.col("country") == "United States")
             & (pl.col("tenor").is_in(list(TENOR_YEARS)))
+            & (pl.col("tier") == "SNRFOR")
             & (pl.col("parspread") > 0)
         )
         .group_by(["date", "ticker", "tenor"])
-        .agg(pl.col("parspread").min())
+        .agg(newest_clause_first.first())
         .sort(["ticker", "tenor", "date"])
         .collect()
     )

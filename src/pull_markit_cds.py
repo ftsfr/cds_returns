@@ -38,6 +38,8 @@ def get_cds_data_as_dict(wrds_username=WRDS_USERNAME):
             parspread,
             convspreard,
             tenor,
+            tier,
+            docclause,
             country,
             creditdv01,
             riskypv01,
@@ -51,6 +53,7 @@ def get_cds_data_as_dict(wrds_username=WRDS_USERNAME):
         WHERE
             currency = 'USD' AND
             docclause LIKE 'XR%%' AND
+            tier = 'SNRFOR' AND -- senior unsecured debt
             CompositeDepth5Y >= 3 AND
             tenor IN ('1Y', '3Y', '5Y', '7Y', '10Y')
         """

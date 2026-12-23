@@ -46,6 +46,8 @@ def make_quotes(spreads, dates=DATES):
                 "tenor": tenor,
                 "parspread": np.broadcast_to(path, len(dates)).astype(float),
                 "country": "United States",
+                "tier": "SNRFOR",
+                "docclause": "XR14",
             }
         )
         for ticker, path in spreads.items()
@@ -181,8 +183,10 @@ def test_portfolios_have_the_volatility_of_the_5y_portfolio(market):
 
 
 def test_order_and_duplicate_quotes_do_not_matter(market):
-    subordinated = market.with_columns(pl.col("parspread") * 1.5)
-    doubled = pl.concat([subordinated, market, market]).sample(
+    cheap = market.with_columns(pl.col("parspread") * 0.5)
+    subordinated = cheap.with_columns(pl.lit("SUBLT2").alias("tier"))
+    old_clause = cheap.with_columns(pl.lit("XR").alias("docclause"))
+    doubled = pl.concat([subordinated, old_clause, market, market]).sample(
         fraction=1.0, shuffle=True, seed=1
     )
     for clean, other in zip(run(market), run(doubled)):

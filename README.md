@@ -15,7 +15,7 @@ Both have the columns `unique_id`, `ds` and `y`. `ds` is the first day of the mo
 
 ## Method
 
-**1. Quotes.** US names, USD contracts, no-restructuring clause (XR), at least 3 contributors to the 5Y composite. One par spread per ticker, date and tenor.
+**1. Quotes.** US names, USD contracts on senior unsecured debt (`SNRFOR`), no-restructuring clause (XR), at least 3 contributors to the 5Y composite. One par spread per ticker, date and tenor.
 
 **2. Daily return to the protection seller**
 
@@ -49,12 +49,12 @@ The rates are constant-maturity Treasury yields for 3 and 6 months and the zero-
 
 ## Our choices and their limits
 
-- **Seniority.** For about 6% of dates, tickers and tenors the raw file has two or more different spreads, and the pull does not keep the columns that tell them apart. We take the lowest, separately at each tenor, as a stand-in for senior debt. It was the senior quote in 81% of these cases. We checked this against `_data/markit_cds.parquet` of the `cds_bond_basis` repository, which holds senior quotes only (`tier = 'SNRFOR'`), by looking for the same spread on the same date, ticker and tenor. See "Proposed change to the pull".
-- **Gaps.** A position opens at the last quote of the previous month, if that is within 7 days of the end of the month, or else at the first quote of the month. It is held over gaps: the first quote after a gap books the whole change in the spread and the premium of each weekday. If the quotes stop inside a month and resume in a later one, the position ends at the last quote and nothing later is booked. This happens about 16,000 times in the portfolios. On average the change in the spread that is not booked is a loss of 0.5%, and the premium that is not booked is 0.9%.
+- **Clause.** Markit has two versions of the no-restructuring clause, with the 2003 (XR) and the 2014 (XR14) definitions. We use XR14 where it exists, and XR otherwise. After this, 191 of 13.3 million quotes still have more than one spread, and we take the lowest.
+- **Gaps.** A position opens at the last quote of the previous month, if that is within 7 days of the end of the month, or else at the first quote of the month. It is held over gaps: the first quote after a gap books the whole change in the spread and the premium of each weekday. If the quotes stop inside a month and resume in a later one, the position ends at the last quote and nothing later is booked. This happens about 16,000 times in the portfolios (counted before the pull of December 23, 2026, as are the averages that follow). On average the change in the spread that is not booked is a loss of 0.5%, and the premium that is not booked is 0.9%.
 - **Bad quotes.** We do not screen the quotes. For DRRA-OpCo in September 2006 the 10Y spread is 212% while the 5Y spread is 11%, and the 10Y return of that month (+129%) has no meaning.
 - **Partial months.** A contract whose quotes start or stop inside a month has a return for the days with quotes.
 - **Distressed names.** A name with a 5Y spread above 50% at the end of the previous month is not in a portfolio. The same holds for a name without a 5Y quote in the last 7 days of the previous month. Their contract returns stay in the contract file.
-- **First-order formula.** The capital gain is linear in the spread, with the risky duration of the day before. It is a poor approximation for a large jump. Our limit: the capital loss of a day is at most 60% of the notional, the loss given default. It applies to 140 contract-days.
+- **First-order formula.** The capital gain is linear in the spread, with the risky duration of the day before. It is a poor approximation for a large jump. Our limit: the capital loss of a day is at most 60% of the notional, the loss given default. It applies to 113 contract-days.
 - **Defaults.** Losses at default are not included. The return ends with the last quote: for Lehman Brothers this is 15 September 2008. Average returns are therefore too high for risky names in this respect.
 - **Carry.** The papers divide the spread by 250. We book this for every weekday, about 261 a year, so the carry is about 4% too high.
 - **Early sample.** In 2001 a portfolio can have only one member, and some are empty in February 2001. The first portfolio month is February 2001, because the sort needs the month before.
@@ -65,25 +65,25 @@ Posted returns of He, Kelly, and Manela, less the riskless rate, February 2001 t
 
 | 5Y portfolio | Q1 | Q2 | Q3 | Q4 | Q5 |
 |---|---|---|---|---|---|
-| Correlation | 0.95 | 0.81 | 0.95 | 0.89 | 0.85 |
-| Mean, basis points a month | -1.7 | -1.6 | 2.9 | 8.2 | 10.9 |
+| Correlation | 0.95 | 0.81 | 0.95 | 0.89 | 0.86 |
+| Mean, basis points a month | -1.7 | -1.6 | 3.1 | 10.6 | 17.2 |
 | Posted mean | -1.5 | 1.7 | 2.4 | 6.5 | 36.4 |
-| Volatility, basis points a month | 23 | 44 | 72 | 130 | 331 |
+| Volatility, basis points a month | 23 | 44 | 72 | 128 | 327 |
 | Posted volatility | 22 | 32 | 48 | 84 | 133 |
 
-The time series agree. The 0.81 of Q2 comes from February 2001, when the portfolio has one member. From 2002 the mean correlation of the 20 portfolios is 0.93. **The level of Q5 does not agree:** it has more than twice the posted volatility and a much lower mean. The paper does not state its filters or its treatment of defaults, so we cannot say why.
+The time series agree. The 0.81 of Q2 comes from February 2001, when the portfolio has one member. From 2002 the mean correlation of the 20 portfolios is 0.94. **The level of Q5 does not agree:** it has more than twice the posted volatility and about half the posted mean. The paper does not state its filters or its treatment of defaults, so we cannot say why.
 
 Average returns in basis points a year, April 2002 to February 2013, next to Table 1 of Palhares. Volatility is scaled within this sample.
 
 | | 3Y | 5Y | 7Y | 10Y | 3Y, Palhares | 5Y | 7Y | 10Y |
 |---|---|---|---|---|---|---|---|---|
-| Q1 | 7 | -14 | -17 | -25 | 20 | -1 | -10 | -17 |
-| Q2 | 41 | 11 | -3 | -14 | 76 | 55 | 31 | 24 |
-| Q3 | 86 | 42 | 14 | -5 | 113 | 74 | 37 | 25 |
-| Q4 | 196 | 118 | 94 | 81 | 214 | 194 | 138 | 125 |
-| Q5 | 374 | 221 | 187 | 128 | 597 | 546 | 459 | 467 |
+| Q1 | 7 | -13 | -16 | -25 | 20 | -1 | -10 | -17 |
+| Q2 | 42 | 11 | -3 | -13 | 76 | 55 | 31 | 24 |
+| Q3 | 90 | 44 | 16 | -3 | 113 | 74 | 37 | 25 |
+| Q4 | 215 | 149 | 121 | 98 | 214 | 194 | 138 | 125 |
+| Q5 | 441 | 304 | 285 | 220 | 597 | 546 | 459 | 467 |
 
-As in the paper, average returns fall with the tenor and rise with credit risk. Our averages are lower in every cell. We read his numbers for these portfolios as annual, which fits their standard errors.
+As in the paper, average returns fall with the tenor and rise with credit risk. Our averages are lower in every cell but one (3Y, Q4). We read his numbers for these portfolios as annual, which fits their standard errors.
 
 ## Corrections of December 2026
 
@@ -93,16 +93,13 @@ Both files published before this date were wrong. Do not use them.
 - **Portfolio months were shuffled.** Twenty unsorted tables were placed side by side without a join on the month. Only one portfolio, 3Y_Q1, was in the right order.
 - **Sign.** The contract returns used the plus sign, which is neither side of the trade.
 - **Risky duration.** The rate was 25 times too high, and all tenors used 20 years of payments.
-- **Lost months.** One bond market holiday removed a contract's whole month: 201,830 contract-months were published, and there are now 655,771.
+- **Lost months.** One bond market holiday removed a contract's whole month: 201,830 contract-months were published, and there are now 653,389.
 - **Averages.** The portfolio return was the change of an average spread, so each new sort looked like a gain or a loss. It is now the average of the members' returns.
 - **Timing.** The sort used the first quote of the return month. It now uses the last quote of the month before.
 - **Duplicates.** Several quotes for one contract and day were treated as consecutive days.
+- **Seniority** (December 23, 2026). The pull did not separate senior from subordinated debt, and 6% of the quotes had several spreads. We took the lowest. The pull now asks for senior debt only. The mean of the riskiest 5Y quintile goes from 10.9 to 17.2 basis points a month.
 
-The mean correlation of the 20 portfolios with the posted returns (less the riskless rate) went from 0.01 to 0.91 (0.93 from 2002).
-
-## Proposed change to the pull
-
-This needs a new pull from WRDS and has not been made. In `src/pull_markit_cds.py`, add `tier` and `docclause` to the selected columns and `tier = 'SNRFOR'` to the conditions. Then keep one clause for each date (XR14 where it exists, XR before that) in place of the lowest spread.
+The mean correlation of the 20 portfolios with the posted returns (less the riskless rate) went from 0.01 to 0.91 (0.94 from 2002).
 
 ## Data Sources
 
