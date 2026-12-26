@@ -2,6 +2,8 @@
 
 Monthly excess returns to selling protection on US companies with single-name credit default swaps (CDS), from 2001 to 2023.
 
+**Replication.** It follows the CDS portfolios of He, Kelly, and Manela (2017) and Palhares (2014): from 2002, the correlation with the published returns averages 0.94, although the riskiest quintile differs in level (see the [replication notes](docs_src/replication_notes.md#comparison-with-the-papers)).
+
 ## What you get
 
 | File in `_data/` | Content |
