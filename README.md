@@ -2,7 +2,7 @@
 
 Monthly excess returns to selling protection on US companies with single-name credit default swaps (CDS), from 2001 to 2023.
 
-**Replication.** It follows the CDS portfolios of He, Kelly, and Manela (2017) and Palhares (2014): from 2002, the correlation with the published returns averages 0.94, although the riskiest quintile differs in level (see the [replication notes](docs_src/replication_notes.md#comparison-with-the-papers)).
+**Replication.** It implements the CDS returns of Palhares (2014), whose definition He, Kelly, and Manela (2017) also follow. As in Palhares, average returns fall with the tenor and rise with credit risk, though most of ours are lower than his; from 2002, the correlation with the returns that He, Kelly, and Manela post averages 0.94 (see the [replication notes](docs_src/replication_notes.md#comparison-with-the-papers)).
 
 ## What you get
 
@@ -58,7 +58,7 @@ has revised its data.
 3. Compound daily returns into months.
 4. Sort names each month on their 5-year spread at the end of the month before, and average the returns of each group.
 
-The return formula is from He, Kelly, and Manela (2017), and the portfolios are from Palhares (2014).
+The definition of returns and the portfolios are from Palhares (2014). He, Kelly, and Manela (2017) use the same definition, and the 60% loss given default is theirs.
 
 ## Data sources
 

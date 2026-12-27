@@ -30,6 +30,7 @@ The rates are constant-maturity Treasury yields for 3 and 6 months and the zero-
 
 ## Notes on the papers
 
+- Palhares is the source of the method. He, Kelly, and Manela write: "Our definition of CDS returns follows Palhares (2013)" (section 3.1.2). We use the version of November 2014.
 - He, Kelly, and Manela print a plus sign before the change in the spread (p. 10). Their text describes the return on a short CDS position, which falls when the spread rises, and equation 2 of Palhares has the minus sign. We use the minus sign. Their posted returns agree with it.
 - He, Kelly, and Manela use 20 portfolios sorted on the 5Y spread, with 5Y contracts only. The 4 by 5 design here is the one in Palhares.
 - Their posted CDS returns include the riskless rate. Subtract it before a comparison: this gives the mean and the dispersion in their Table 4 (0.28% and 0.52% a quarter).
