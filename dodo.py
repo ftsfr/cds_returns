@@ -18,6 +18,9 @@ OUTPUT_DIR = BASE_DIR / "_output"
 DATAFRAME_DOCS = sorted(Path("docs_src/dataframes").glob("*.md"))
 OS_TYPE = "nix" if platform.system() != "Windows" else "windows"
 
+# A download that fails stops only the tasks that need it.
+DOIT_CONFIG = {"continue": True}
+
 
 
 ## Helpers for handling Jupyter Notebook tasks
@@ -58,7 +61,7 @@ def task_config():
 
 
 def task_pull_fred():
-    """Pull Treasury yields from FRED."""
+    """Pull Treasury yields from FRED (public)."""
     return {
         "actions": ["python src/pull_fred.py"],
         "file_dep": ["src/pull_fred.py"],
@@ -68,8 +71,8 @@ def task_pull_fred():
     }
 
 
-def task_pull_yield_curve():
-    """Pull Fed zero-coupon yield curve."""
+def task_pull_fed_yield_curve():
+    """Pull the zero-coupon yield curve of the Federal Reserve (public)."""
     return {
         "actions": ["python src/pull_fed_yield_curve.py"],
         "file_dep": ["src/pull_fed_yield_curve.py"],
@@ -79,8 +82,8 @@ def task_pull_yield_curve():
     }
 
 
-def task_pull_cds():
-    """Pull Markit CDS data from WRDS."""
+def task_pull_wrds_cds():
+    """Pull Markit CDS data from WRDS (WRDS login)."""
     return {
         "actions": ["python src/pull_markit_cds.py"],
         "file_dep": ["src/pull_markit_cds.py"],
@@ -96,7 +99,7 @@ def task_pull_cds():
 
 
 def task_pull_hkm():
-    """Pull the files of He, Kelly and Manela, for the comparison with their results."""
+    """Pull the files of He, Kelly and Manela from Manela's website (public), for the comparison with their results."""
     return {
         "actions": ["python src/pull_he_kelly_manela.py"],
         "file_dep": ["src/pull_he_kelly_manela.py"],
@@ -127,7 +130,7 @@ def task_calc():
             DATA_DIR / "replication_palhares.parquet",
         ],
         "verbosity": 2,
-        "task_dep": ["pull_fred", "pull_yield_curve", "pull_cds"],
+        "task_dep": ["pull_fred", "pull_fed_yield_curve", "pull_wrds_cds"],
     }
 
 
@@ -170,7 +173,7 @@ def task_replicate_hkm():
             DATA_DIR / "hkm_portfolios_all_quotes.parquet",
         ],
         "verbosity": 2,
-        "task_dep": ["pull_fred", "pull_yield_curve", "pull_cds"],
+        "task_dep": ["pull_fred", "pull_fed_yield_curve", "pull_wrds_cds"],
     }
 
 
@@ -212,7 +215,7 @@ def task_check_spread_limit():
         ],
         "targets": [OUTPUT_DIR / "spread_limits.csv"],
         "verbosity": 2,
-        "task_dep": ["pull_fred", "pull_yield_curve", "pull_cds", "pull_hkm"],
+        "task_dep": ["pull_fred", "pull_fed_yield_curve", "pull_wrds_cds", "pull_hkm"],
     }
 
 
@@ -224,6 +227,7 @@ def task_test():
             *sorted(Path("src").glob("*.py")),
             *sorted(Path("tests").glob("*.py")),
             "chartbook.toml",
+            "dodo.py",
             *DATAFRAME_DOCS,
             DATA_DIR / "markit_cds.parquet",
             DATA_DIR / "ftsfr_cds_portfolio_returns.parquet",
