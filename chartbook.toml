@@ -58,8 +58,7 @@ date_col = "ds"
 docs = """
 ## CDS Portfolio Returns
 
-Monthly excess returns to selling US single-name CDS protection. The return formula is from He,
-Kelly, and Manela (2017); the portfolios are from Palhares (2014).
+Monthly excess returns to selling US single-name CDS protection, as in Palhares (2014).
 
 ### Columns
 
@@ -75,26 +74,25 @@ Kelly, and Manela (2017); the portfolios are from Palhares (2014).
 - Credit quintiles from the last 5Y spread of the previous month: Q1 (safest) to Q5 (riskiest)
 - Equal-weight mean of the monthly returns of the members
 - Scaled to the volatility of the 5Y portfolio of the quintile, computed from the full sample
-- Names with a 5Y spread above 50% at the sort are left out
+- Names with a 5Y spread above 10% at the sort are left out
 
 ### Limits
 
 - Losses at default are not included
-- The level of Q5 is not replicated: 5Y_Q5 has more than twice the volatility of the returns
-  posted by He, Kelly, and Manela, and a lower mean
-- Files made before December 2026 were wrong (see the README)
+- The scale uses the full sample, so it is not known in real time
+- In 2001 a portfolio can have only one member
 
 ### Return Formula
 
 $$
-r_t = CDS_{t-1}/250 - ΔCDS_t × RD_{t-1}
+r = S_0/12 - (S_1 - S_0) × RD_1
 $$
 
-- First term: the premium the seller earns in one day
-- Second term: the seller's loss when the spread rises (RD is the risky duration)
-- From He, Kelly, and Manela (2017). They print a plus sign, which does not agree with their
-  own text or with Palhares (2014)
-- Daily returns are compounded within the month
+- S0: the spread at the end of the month before
+- S1: the spread at the end of the month, for the maturity that is left
+- RD1: the risky duration at the end of the month
+- First term: the premium of one month. Second term: the seller's loss when the spread rises
+- From Palhares (2014), equations 1 and 2
 
 ### Data Source
 
@@ -149,21 +147,86 @@ Monthly excess returns to selling US single-name CDS protection, by contract.
 ### Return Calculation
 
 $$
-r_t = CDS_{t-1}/250 - ΔCDS_t × RD_{t-1}
+r = S_0/12 - (S_1 - S_0) × RD_1
 $$
 
-- First term: the premium the seller earns in one day
-- Second term: the seller's loss when the spread rises (RD is the risky duration)
-- From He, Kelly, and Manela (2017). They print a plus sign, which does not agree with their
-  own text or with Palhares (2014)
-- Daily returns are compounded within the month. The first quote after a gap books
-  the whole change if the position was open; a contract that starts or stops inside a month has a
-  partial month
+- S0: the spread at the end of the month before
+- S1: the spread at the end of the month, for the maturity that is left
+- RD1: the risky duration at the end of the month
+- First term: the premium of one month. Second term: the seller's loss when the spread rises
+- From Palhares (2014), equations 1 and 2
+- If the quotes stop inside a month, the return ends with the last quote
 - Losses at default are not included
+- Returns of names with spreads above 10% are not reliable: the par spread is then a convention,
+  and trades have a large upfront payment
 
 ### Data Source
 
 WRDS Markit CDS data (US names, USD contracts, XR restructuring clause, CompositeDepth5Y >= 3)
+"""
+
+[dataframes.ftsfr_cds_hkm_portfolio_returns]
+name = "ftsfr_cds_hkm_portfolio_returns"
+description = "Replication of the 20 CDS portfolios of He, Kelly, and Manela (2017)"
+sources = [
+    "Markit CDS",
+]
+providers = [
+    "WRDS",
+]
+contact_required = [
+    "no",
+]
+pre_approved = [
+    "No",
+]
+provider_links = [
+    "https://wrds-www.wharton.upenn.edu/",
+]
+tags = [
+    "CDS",
+    "credit",
+    "returns",
+    "replication",
+]
+access_types = [
+    "WRDS Subscription",
+]
+license = "WRDS"
+restrictions = "No"
+pull_method = "Pulled from WRDS Markit CDS database"
+path = "./_data/ftsfr_cds_hkm_portfolio_returns.parquet"
+date_col = "ds"
+docs = """
+## Replication of the CDS portfolios of He, Kelly, and Manela (2017)
+
+Monthly excess returns to selling 5-year CDS protection: 20 portfolios sorted on the spread, from
+CDS_01 (safest) to CDS_20 (riskiest).
+
+**For comparisons with the paper only.** To match the returns that the authors post, quotes above
+6% are thrown out on the day they appear. The loss on the day a name passes 6% is then lost, so the
+riskiest portfolios look too good. For other uses, take `ftsfr_cds_portfolio_returns`.
+
+### Columns
+
+| Column | Description |
+|--------|-------------|
+| unique_id | Portfolio identifier, CDS_01 to CDS_20 |
+| ds | First day of the month in which the return is earned |
+| y | Monthly excess return (decimal) |
+
+### Return Formula
+
+$$
+r_t = S_{t-1}/250 - ΔS_t × RD_{t-1}
+$$
+
+The daily return, compounded within the month. The paper prints a plus sign, which does not agree
+with its own text or with the posted returns.
+
+### Data Source
+
+WRDS Markit CDS data (names with a link to CRSP, XR restructuring clause, CompositeDepth5Y >= 3)
 """
 
 [charts.cds_returns_replication]
@@ -178,14 +241,12 @@ tags = [
     "replication",
 ]
 publications = [
-    "He, Kelly, and Manela (2017) - Intermediary Asset Pricing: New Evidence from Many Asset Classes",
     "Palhares (2014) - Cash-Flow Maturity and Risk Premia in CDS Markets",
 ]
 docs = """
 ## CDS Portfolio Returns
 
-Monthly excess returns to selling US single-name CDS protection. The return formula is from He,
-Kelly, and Manela (2017); the portfolios are from Palhares (2014).
+Monthly excess returns to selling US single-name CDS protection, as in Palhares (2014).
 
 ### Portfolio Structure
 
@@ -193,7 +254,7 @@ Kelly, and Manela (2017); the portfolios are from Palhares (2014).
 
 ### Return Formula
 
-Daily return = spread / 250 - spread change x risky duration
+Monthly return = spread / 12 - spread change x risky duration
 """
 
 [charts.cds_cumulative_returns]
@@ -208,7 +269,7 @@ tags = [
     "replication",
 ]
 publications = [
-    "He, Kelly, and Manela (2017) - Intermediary Asset Pricing: New Evidence from Many Asset Classes",
+    "Palhares (2014) - Cash-Flow Maturity and Risk Premia in CDS Markets",
 ]
 docs = """
 ## CDS Portfolio Cumulative Returns

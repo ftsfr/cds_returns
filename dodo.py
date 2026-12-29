@@ -94,11 +94,14 @@ def task_pull_cds():
 
 
 def task_pull_hkm():
-    """Pull the file of He, Kelly and Manela, for the comparison with their portfolios."""
+    """Pull the files of He, Kelly and Manela, for the comparison with their results."""
     return {
         "actions": ["python src/pull_he_kelly_manela.py"],
         "file_dep": ["src/pull_he_kelly_manela.py"],
-        "targets": [DATA_DIR / "He_Kelly_Manela_Factors_And_Test_Assets_monthly.csv"],
+        "targets": [
+            DATA_DIR / "He_Kelly_Manela_Factors_And_Test_Assets_monthly.csv",
+            DATA_DIR / "He_Kelly_Manela_Factors_And_Test_Assets.csv",
+        ],
         "verbosity": 2,
         "task_dep": ["config"],
     }
@@ -141,12 +144,74 @@ def task_format():
     }
 
 
+def task_replicate_hkm():
+    """Replicate the 20 CDS portfolios of He, Kelly and Manela."""
+    return {
+        "actions": ["python src/replicate_hkm.py"],
+        "file_dep": [
+            "src/replicate_hkm.py",
+            "src/calc_cds_returns.py",
+            DATA_DIR / "markit_cds.parquet",
+            DATA_DIR / "markit_red_crsp_link.parquet",
+            DATA_DIR / "fed_yield_curve.parquet",
+            DATA_DIR / "fred.parquet",
+        ],
+        "targets": [
+            DATA_DIR / "ftsfr_cds_hkm_portfolio_returns.parquet",
+            DATA_DIR / "hkm_portfolios_all_quotes.parquet",
+        ],
+        "verbosity": 2,
+        "task_dep": ["pull_fred", "pull_yield_curve", "pull_cds"],
+    }
+
+
+def task_compare_to_papers():
+    """Write our numbers next to the published ones."""
+    return {
+        "actions": ["python src/compare_to_papers.py"],
+        "file_dep": [
+            "src/compare_to_papers.py",
+            DATA_DIR / "ftsfr_cds_portfolio_returns.parquet",
+            DATA_DIR / "ftsfr_cds_hkm_portfolio_returns.parquet",
+            DATA_DIR / "hkm_portfolios_all_quotes.parquet",
+            DATA_DIR / "He_Kelly_Manela_Factors_And_Test_Assets_monthly.csv",
+            DATA_DIR / "He_Kelly_Manela_Factors_And_Test_Assets.csv",
+        ],
+        "targets": [
+            OUTPUT_DIR / "palhares_table1.csv",
+            OUTPUT_DIR / "hkm_posted_comparison.csv",
+            OUTPUT_DIR / "hkm_tables_4_and_5.csv",
+        ],
+        "verbosity": 2,
+        "task_dep": ["format", "replicate_hkm", "pull_hkm"],
+    }
+
+
+def task_test():
+    """Check the input data, the code and the finished datasets."""
+    return {
+        "actions": ["python -m pytest -q"],
+        "file_dep": [
+            *sorted(Path("src").glob("*.py")),
+            *sorted(Path("tests").glob("*.py")),
+            DATA_DIR / "markit_cds.parquet",
+            DATA_DIR / "ftsfr_cds_portfolio_returns.parquet",
+            DATA_DIR / "ftsfr_cds_contract_returns.parquet",
+            DATA_DIR / "ftsfr_cds_hkm_portfolio_returns.parquet",
+        ],
+        "verbosity": 2,
+        "task_dep": ["compare_to_papers"],
+    }
+
+
 notebook_tasks = {
     "summary_cds_returns_ipynb": {
         "path": "./src/summary_cds_returns_ipynb.py",
         "file_dep": [
             DATA_DIR / "ftsfr_cds_portfolio_returns.parquet",
             DATA_DIR / "ftsfr_cds_contract_returns.parquet",
+            OUTPUT_DIR / "palhares_table1.csv",
+            OUTPUT_DIR / "hkm_tables_4_and_5.csv",
         ],
         "targets": [],
     },
@@ -179,7 +244,7 @@ def task_run_notebooks():
                 *notebook_tasks[notebook]["targets"],
             ],
             "clean": True,
-            "task_dep": ["format"],
+            "task_dep": ["compare_to_papers"],
         }
 
 

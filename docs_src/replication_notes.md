@@ -2,75 +2,111 @@
 
 The method in detail, comparisons with the papers, and limits of the data. For how to get the data, see the [README](../README.md).
 
+There are two sets of portfolios:
+
+- **`ftsfr_cds_portfolio_returns`** follows Palhares (2014): 4 tenors by 5 credit quintiles. This is the version to use.
+- **`ftsfr_cds_hkm_portfolio_returns`** replicates the 20 portfolios of He, Kelly, and Manela (2017, HKM): 5-year contracts only, sorted on the spread. It is for comparisons with that paper only.
+
+HKM write that their "definition of CDS returns follows Palhares (2013)" (section 3.1.2), but the portfolios and the return formula differ. Compare each file with its own paper.
+
 ## Method
 
-**1. Quotes.** US names, USD contracts on senior unsecured debt (`SNRFOR`), no-restructuring clause (XR), at least 3 contributors to the 5Y composite. One par spread per ticker, date and tenor.
+**1. Quotes.** US names, USD contracts on senior unsecured debt (`SNRFOR`), no-restructuring clause (XR14 where it exists, otherwise XR), at least 3 contributors to the 5Y composite. One par spread per ticker, date and tenor. The last quote of each month is used.
 
-**2. Daily return to the protection seller**
-
-$$
-r_t = \frac{CDS_{t-1}}{250} - \Delta CDS_t \times RD_{t-1}
-$$
-
-The seller earns the premium and loses when the spread rises. After a gap in the quotes, the premium counts each weekday since the last quote (see the limits below). The risky duration for a tenor of M years is
+**2. Monthly return to the protection seller** (Palhares, equations 1 and 2)
 
 $$
-RD_t = \frac{1}{4}\sum_{j=1}^{4M} e^{-j\lambda_t/4}\, e^{-j r_t^{j/4}/4}, \qquad \lambda_t = 4\log\left(1+\frac{CDS^{5Y}_t}{4L}\right), \quad L = 0.6
+r = \frac{S_0}{12} - (S_1 - S_0) \times RD_1
 $$
 
-The rates are constant-maturity Treasury yields for 3 and 6 months and the zero-coupon yields of Gurkaynak, Sack, and Wright for 1 to 10 years, joined with a cubic spline. A bond market holiday uses the last available curve.
+$S_0$ is the spread at the end of the month before. $S_1$ is the spread at the end of the month for the maturity that is left, one month less, interpolated between two tenors. The seller earns the premium, gains when the contract moves down an upward-sloping curve, and loses when the spread rises. The risky duration at the end of the month, for a maturity of M years, is
 
-**3. Monthly contract return.** Daily returns are compounded within the month.
+$$
+RD = \frac{1}{4}\sum_{j=1}^{4M} e^{-j\lambda/4}\, e^{-j r^{j/4}/4}, \qquad \lambda = 4\log\left(1+\frac{S_1}{4L}\right), \quad L = 0.6
+$$
 
-**4. Credit quintiles.** Names are sorted each month on their last 5Y spread of the previous month.
+less the last month of premiums. The rates are constant-maturity Treasury yields for 3 and 6 months and the zero-coupon yields of Gurkaynak, Sack, and Wright for 1 to 10 years, joined with a cubic spline.
 
-**5. Portfolio return.** The equal-weight mean of the monthly returns of the members.
+**3. Credit quintiles.** Names are sorted each month on their last 5Y spread of the previous month.
 
-**6. Scaling.** Each portfolio is scaled to the volatility of the 5Y portfolio of its quintile, as in Palhares. The scale is one number per portfolio, computed from the full sample, so it is not known in real time. It does not change Sharpe ratios.
+**4. Portfolio return.** The equal-weight mean of the monthly returns of the members.
 
-## Notes on the papers
+**5. Scaling.** Each portfolio is scaled to the volatility of the 5Y portfolio of its quintile, as in Palhares. The scale is one number per portfolio, computed from the full sample, so it is not known in real time. It does not change Sharpe ratios.
 
-- Palhares is the source of the method. He, Kelly, and Manela write: "Our definition of CDS returns follows Palhares (2013)" (section 3.1.2). We use the version of November 2014.
-- He, Kelly, and Manela print a plus sign before the change in the spread (p. 10). Their text describes the return on a short CDS position, which falls when the spread rises, and equation 2 of Palhares has the minus sign. We use the minus sign. Their posted returns agree with it.
-- He, Kelly, and Manela use 20 portfolios sorted on the 5Y spread, with 5Y contracts only. The 4 by 5 design here is the one in Palhares.
-- Their posted CDS returns include the riskless rate. Subtract it before a comparison: this gives the mean and the dispersion in their Table 4 (0.28% and 0.52% a quarter).
-- They use swap rates for 3 and 6 months. We use constant-maturity Treasury yields.
-- Palhares gives a loss given default of 40% in the text. We use the 60% of He, Kelly, and Manela.
+## Comparison with Palhares (2014)
 
-## Our choices and their limits
+Table 1, average returns in basis points a year, April 2002 to February 2013. Volatility is scaled within this sample.
 
-- **Clause.** Markit has two versions of the no-restructuring clause, with the 2003 (XR) and the 2014 (XR14) definitions. We use XR14 where it exists, and XR otherwise. After this, 191 of 13.3 million quotes still have more than one spread, and we take the lowest.
-- **Gaps.** A position opens at the last quote of the previous month, if that is within 7 days of the end of the month, or else at the first quote of the month. It is held over gaps: the first quote after a gap books the whole change in the spread and the premium of each weekday. If the quotes stop inside a month and resume in a later one, the position ends at the last quote and nothing later is booked. This happens about 16,000 times in the portfolios (counted before the pull of December 23, 2026, as are the averages that follow). On average the change in the spread that is not booked is a loss of 0.5%, and the premium that is not booked is 0.9%.
-- **Bad quotes.** We do not screen the quotes. For DRRA-OpCo in September 2006 the 10Y spread is 212% while the 5Y spread is 11%, and the 10Y return of that month (+129%) has no meaning.
-- **Partial months.** A contract whose quotes start or stop inside a month has a return for the days with quotes.
-- **Distressed names.** A name with a 5Y spread above 50% at the end of the previous month is not in a portfolio. The same holds for a name without a 5Y quote in the last 7 days of the previous month. Their contract returns stay in the contract file.
-- **First-order formula.** The capital gain is linear in the spread, with the risky duration of the day before. It is a poor approximation for a large jump. Our limit: the capital loss of a day is at most 60% of the notional, the loss given default. It applies to 113 contract-days.
-- **Defaults.** Losses at default are not included. The return ends with the last quote: for Lehman Brothers this is 15 September 2008. Average returns are therefore too high for risky names in this respect.
-- **Carry.** The papers divide the spread by 250. We book this for every weekday, about 261 a year, so the carry is about 4% too high.
-- **Early sample.** In 2001 a portfolio can have only one member, and some are empty in February 2001. The first portfolio month is February 2001, because the sort needs the month before.
-
-## Comparison with the papers
-
-Posted returns of He, Kelly, and Manela, less the riskless rate, February 2001 to December 2012. Each 5Y quintile is compared with the mean of the four posted portfolios that cover it.
-
-| 5Y portfolio | Q1 | Q2 | Q3 | Q4 | Q5 |
-|---|---|---|---|---|---|
-| Correlation | 0.95 | 0.81 | 0.95 | 0.89 | 0.86 |
-| Mean, basis points a month | -1.7 | -1.6 | 3.1 | 10.6 | 17.2 |
-| Posted mean | -1.5 | 1.7 | 2.4 | 6.5 | 36.4 |
-| Volatility, basis points a month | 23 | 44 | 72 | 128 | 327 |
-| Posted volatility | 22 | 32 | 48 | 84 | 133 |
-
-The time series agree. The 0.81 of Q2 comes from February 2001, when the portfolio has one member. From 2002 the mean correlation of the 20 portfolios is 0.94. **The level of Q5 does not agree:** it has more than twice the posted volatility and about half the posted mean. The paper does not state its filters or its treatment of defaults, so we cannot say why.
-
-Average returns in basis points a year, April 2002 to February 2013, next to Table 1 of Palhares. Volatility is scaled within this sample.
-
-| | 3Y | 5Y | 7Y | 10Y | 3Y, Palhares | 5Y | 7Y | 10Y |
+| | 3Y | 5Y | 7Y | 10Y | 3Y, paper | 5Y | 7Y | 10Y |
 |---|---|---|---|---|---|---|---|---|
-| Q1 | 7 | -13 | -16 | -25 | 20 | -1 | -10 | -17 |
-| Q2 | 42 | 11 | -3 | -13 | 76 | 55 | 31 | 24 |
-| Q3 | 90 | 44 | 16 | -3 | 113 | 74 | 37 | 25 |
-| Q4 | 215 | 149 | 121 | 98 | 214 | 194 | 138 | 125 |
-| Q5 | 441 | 304 | 285 | 220 | 597 | 546 | 459 | 467 |
+| Q1 | 26 | 5 | -5 | -14 | 20 | -1 | -10 | -17 |
+| Q2 | 85 | 50 | 23 | 11 | 76 | 55 | 31 | 24 |
+| Q3 | 133 | 87 | 39 | 27 | 113 | 74 | 37 | 25 |
+| Q4 | 283 | 219 | 153 | 138 | 214 | 194 | 138 | 125 |
+| Q5 | 641 | 540 | 440 | 435 | 597 | 546 | 459 | 467 |
 
-As in the paper, average returns fall with the tenor and rise with credit risk. Our averages are lower in every cell but one (3Y, Q4). We read his numbers for these portfolios as annual, which fits their standard errors.
+- Each of the 20 averages is within one of his standard errors. The average gap is 16 basis points a year.
+- As in the paper, average returns fall with the tenor and rise with credit risk. Both hold in the full sample to 2023.
+- Our standard errors (Newey-West, 12 lags) are 0.97 to 1.32 times his.
+- One caution: we chose the 10% limit below partly because it brings us closest to this table.
+
+`_output/palhares_table1.csv` has all the numbers.
+
+## Comparison with He, Kelly, and Manela (2017)
+
+**The CDS column of Tables 4 and 5,** in percent a quarter, 2001Q2 to 2012Q4.
+
+| | Paper | Their posted data | Our replication | Our replication, all quotes | Palhares portfolios |
+|---|---|---|---|---|---|
+| Mean excess return | 0.28 | 0.28 | 0.29 | 0.22 | 0.36 |
+| Dispersion of mean excess returns | 0.52 | 0.52 | 0.54 | 0.30 | 0.44 |
+| Mean beta on capital | 0.06 | 0.06 | 0.04 | 0.07 | 0.05 |
+| Mean beta on the market | 0.04 | 0.04 | 0.05 | 0.10 | 0.10 |
+| Price of capital risk | 11.08 | 11.09 | 7.75 | 2.69 | 0.64 |
+| Price of market risk | 1.11 | 1.10 | 4.14 | 0.59 | 4.08 |
+| Cross-sectional R² | 0.67 | 0.67 | 0.40 | 0.80 | 0.94 |
+
+**The posted returns,** month by month from 2002, less the riskless rate that they include. The mean correlation of our 20 portfolios with theirs is 0.89 (lowest: 0.80). Average returns differ by 1.6 basis points a month.
+
+**The 6% rule.** With all quotes kept, the riskiest portfolio has three times the posted volatility, and loses 12.7% in October 2008 where the posted one loses 2.0%. The posted portfolio 20 loses less in that month than each of the nine portfolios before it. We get returns like the posted ones only if quotes above 6% are thrown out on the day they appear. A name that passes 6% then drops out before its loss is booked.
+
+- The paper does not state this rule. We infer it: of 640 combinations of a quote limit and other choices, this one fits best, and the same limit is best in 2002–2006 and in 2007–2009. In 2010–2012, 4% fits a little better. Another version of the Markit data could have the same effect.
+- The rule uses hindsight, so the riskiest portfolios look too good.
+- **The price of capital risk in CDS depends on it:** 7.75 with the rule and 2.69 without it.
+
+**The posted returns are therefore not a test of whether CDS returns are right.** We use them to check our replication, and Palhares's table to check the recommended portfolios.
+
+## Where we deviate, and why
+
+From Palhares, in `ftsfr_cds_portfolio_returns`:
+
+- **Names above 10% are left out.** A name with a 5Y spread above 10% at the sort is not in a portfolio that month. The paper does not mention a limit. Without one the riskiest quintile earns about 1,200 basis points a year instead of 546, because losses at default are missing from the quotes. Average gap to Table 1 by limit: 16 basis points for 10%, 25 for 15%, 35 for 20%, 90 for 50%. There is a second reason: above 10%, our risky duration is no longer close to the one that Markit publishes. The limit looks only at the day of the sort, so a name that passes 10% later in the month stays, with its loss.
+- **Quotes that do not fit their curve are dropped.** A 3Y, 7Y or 10Y spread must be within a factor of 3 of the 5Y spread of the same day. This removes 7,668 of 16.6 million quotes. Example: Delta Air Lines on April 30, 2007 has 1% at 5 years and 51% at 10 years, which makes a return of 239% in a month.
+- **Loss given default is 60%.** Palhares gives 40% in the text. We use the 60% of HKM, the market convention for senior debt.
+- **Quintiles can be small in 2001,** with only one member in some months. His table starts in April 2002.
+
+From HKM, in `ftsfr_cds_hkm_portfolio_returns`:
+
+- **Minus sign.** They print a plus sign before the change in the spread (p. 10). Their text describes the return on a short CDS position, which falls when the spread rises. Their posted returns agree with the minus sign.
+- **The 6% rule and the names.** We keep names with a link to CRSP and use the 6% rule. Both are inferred, as above.
+- **Treasury yields** in place of swap rates for 3 and 6 months.
+
+What the recommended portfolios do not take from HKM:
+
+- **Their duration.** HKM multiply the change in the spread by the duration of the day before. For a large move this gives impossible numbers: a seller cannot lose more than the loss given default of 60%, but their formula gives a loss of 606% in one month. With the duration at the new spread, as in Palhares, the worst monthly loss is 55%.
+- **Daily compounding.** It assumes a new contract each day at no cost, and adds a gain for names whose spread moves up and down a lot. We hold a contract for the month.
+
+## Limits
+
+- **Defaults.** Losses at default are not included. The return ends with the last quote, which for Lehman Brothers is September 15, 2008, at 6.8%. For the portfolios this matters little, because most names pass 10% and leave before they default. If each of the 43 names whose quotes stop above 5% between 2002 and 2013 had defaulted at that moment, the average return of Q5 would be 1.8% a year lower. Few of them did.
+- **Contracts above 10%.** They are in the contract file. The par spread is then a convention, since such trades have a large upfront payment, and returns above 100% occur (American Axle, August 2009).
+- **Early sample.** In 2001 about half of the quotes repeat the day before, and there are few names.
+- **Coverage.** In 2002 to 2009, no-restructuring quotes with 3 contributors exist on about two thirds of the days that have modified-restructuring quotes, then the standard clause in the US.
+
+## Tests
+
+`uv run pytest` checks three things. Tests that need the licensed data are skipped if the files in `_data/` are missing.
+
+- **The code** (`test_returns_logic.py`, `test_hkm_logic.py`): made-up quotes with known answers.
+- **The input** (`test_inputs.py`): units, coverage and stale quotes, the credit cycle, the shape of the credit curve, and the last quotes of ten companies that went bankrupt.
+- **The output** (`test_outputs.py`): Table 1 of Palhares, the posted returns and Tables 4 and 5 of HKM, and limits that any CDS return must respect.

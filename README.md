@@ -2,7 +2,7 @@
 
 Monthly excess returns to selling protection on US companies with single-name credit default swaps (CDS), from 2001 to 2023.
 
-**Replication.** It implements the CDS returns of Palhares (2014), whose definition He, Kelly, and Manela (2017) also follow. As in Palhares, average returns fall with the tenor and rise with credit risk, though most of ours are lower than his; from 2002, the correlation with the returns that He, Kelly, and Manela post averages 0.94 (see the [replication notes](docs_src/replication_notes.md#comparison-with-the-papers)).
+**Replication.** The portfolios follow Palhares (2014) and replicate his Table 1: each of the 20 average returns is within one of his standard errors. A second file replicates the CDS portfolios of He, Kelly, and Manela (2017), Table 4, with a mean correlation of 0.89 with the returns that they post (see the [replication notes](docs_src/replication_notes.md#comparison-with-palhares-2014)).
 
 ## What you get
 
@@ -10,6 +10,7 @@ Monthly excess returns to selling protection on US companies with single-name cr
 |---|---|
 | `ftsfr_cds_portfolio_returns.parquet` | 20 portfolios: 3, 5, 7 and 10 years by credit quintile, Q1 (safest) to Q5 (riskiest) |
 | `ftsfr_cds_contract_returns.parquet` | One series per contract (`ticker_tenor`) |
+| `ftsfr_cds_hkm_portfolio_returns.parquet` | Replication of the 20 portfolios of He, Kelly, and Manela, for comparisons with their paper only |
 
 Columns: `unique_id`, `ds` (first day of the month) and `y` (return, as a decimal).
 
@@ -47,18 +48,19 @@ has revised its data.
 
 - **Returns are already in excess of the riskless rate.** A CDS needs no funding, so do not subtract the rate again.
 - **`ds` is the first day of the month in which the return is earned.**
-- **Losses at default are not included,** so average returns of risky names are too high in this respect.
+- **Losses at default are not included,** so average returns of risky names are a little too high.
 - **Portfolios are scaled to equal volatility within a quintile** with a number from the full sample, which is not known in real time.
-- **Quotes are not screened.** A few contract returns have no meaning, and in 2001 a portfolio can have only one member.
+- **Names with a 5-year spread above 10% are not in the portfolios.** They are in the contract file, where their returns are not reliable.
+- **Do not use the He, Kelly, and Manela file as a benchmark for performance.** To match their returns, some losses have to be left out ([why](docs_src/replication_notes.md#comparison-with-he-kelly-and-manela-2017)).
+- **In 2001 there are few names,** and a portfolio can have only one member.
 
 ## Method
 
 1. Take the par spreads of US names on senior unsecured debt with at least 3 contributors.
-2. Compute the seller's daily return: the premium earned minus the change in the spread times the risky duration.
-3. Compound daily returns into months.
-4. Sort names each month on their 5-year spread at the end of the month before, and average the returns of each group.
+2. Compute the seller's return over the month: the premium earned, less the change in the spread times the risky duration.
+3. Sort names each month on their 5-year spread at the end of the month before, and average the returns of each group.
 
-The definition of returns and the portfolios are from Palhares (2014). He, Kelly, and Manela (2017) use the same definition, and the 60% loss given default is theirs.
+The method is that of Palhares (2014). The [replication notes](docs_src/replication_notes.md#where-we-deviate-and-why) list where we deviate, and why.
 
 ## Data sources
 

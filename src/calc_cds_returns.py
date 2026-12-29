@@ -1,30 +1,31 @@
 """
-Calculate monthly excess returns to selling CDS protection.
+Calculate monthly excess returns to selling CDS protection, as in Palhares (2014).
 
-The return formula is from He, Kelly, and Manela (2017, p. 10 and footnote 27).
-The portfolios are from Palhares (2014, section 3): 4 tenors x 5 credit quintiles.
+One month of selling a contract with N years to maturity, struck at the spread S0 at
+the end of month t-1 and valued at the end of month t (Palhares, equations 1 and 2):
 
-Daily excess return to the protection seller:
+    return = S0/12 - (S1 - S0) * RD1
 
-    CDS_Return_t = CDS_{t-1}/250 - ΔCDS_t * RD_{t-1}
+- S0/12: the premium of one month
+- S1: the spread at the end of month t for the maturity that is left, N years less one
+  month, interpolated between two tenors
+- RD1: the risky duration at the end of month t, for the same maturity and spread
 
-- CDS_{t-1}/250: carry, one day of the premium that the seller receives
-- ΔCDS_t * RD_{t-1}: the seller loses when the spread rises. He, Kelly, and Manela
-  print a plus sign here, which does not agree with their own description of a short
-  CDS position, nor with equation 2 of Palhares.
-- RD_{t-1}: risky duration, the value of one unit of spread paid until maturity
+The risky duration falls when the spread rises, so the loss cannot pass the loss given
+default. He, Kelly, and Manela (2017) use the duration of the day before, daily returns
+and no change of maturity: see replicate_hkm.py.
 
 Steps:
-1. One quote per ticker, tenor and date
-2. Daily returns by contract, compounded to months
-3. Credit quintiles from the last 5Y quote of the previous month
-4. Portfolio return = equal-weight mean of the monthly returns of the members
-5. Each portfolio scaled to the volatility of the 5Y portfolio of its quintile
+1. One quote per ticker, tenor and date; quotes that do not fit their curve are dropped
+2. The last quote of each month
+3. One-month holding returns by contract
+4. Credit quintiles from the last 5Y quote of the previous month
+5. Portfolio return = equal-weight mean of the returns of the members
+6. Each portfolio scaled to the volatility of the 5Y portfolio of its quintile
 """
 
 import sys
 from pathlib import Path
-import time
 
 sys.path.insert(0, "./src")
 
@@ -45,49 +46,65 @@ START_DATE = pull_markit_cds.START_DATE
 END_DATE = pull_markit_cds.END_DATE
 
 TENOR_YEARS = {"3Y": 3, "5Y": 5, "7Y": 7, "10Y": 10}
+QUOTED_YEARS = {"1Y": 1, **TENOR_YEARS}
+NEXT_SHORTER = {"3Y": "1Y", "5Y": "3Y", "7Y": "5Y", "10Y": "7Y"}
 LOSS_GIVEN_DEFAULT = 0.6
-CARRY_DAYS = 250
 
-# Our choices; the papers do not state them (see README)
+# Our choices; the paper does not state them (see "Where we deviate" in the notes)
 FORMATION_WINDOW_DAYS = 7  # the opening quote is at most this far from month-end
-MAX_FORMATION_SPREAD = 0.5  # names above this 5Y spread are not put in a portfolio
+MAX_FORMATION_SPREAD = 0.10  # names above this 5Y spread are not put in a portfolio
+MAX_CURVE_RATIO = 3  # a 3Y, 7Y or 10Y spread within this factor of the 5Y spread
 MAX_CURVE_AGE_DAYS = 7  # Treasury curves are carried forward over holidays only
 
 
-def _format_elapsed_time(seconds):
-    """Format elapsed time in a human-readable format."""
-    if seconds < 60:
-        return f"{seconds:.1f} sec"
-    elif seconds < 3600:
-        return f"{seconds / 60:.1f} min"
-    else:
-        return f"{seconds / 3600:.1f} hours"
-
-
-def select_quotes(cds_spreads, start_date=START_DATE, end_date=END_DATE):
+def select_quotes(
+    cds_spreads, start_date=START_DATE, end_date=END_DATE, country="United States"
+):
     """
-    Keep US names and one par spread (a decimal) per date, ticker and tenor.
+    Keep one par spread (a decimal) per date, ticker and tenor.
 
     The quotes are for senior debt without restructuring. Where Markit gives both, the
     clause with the 2014 definitions (XR14) comes before the older one (XR).
+    `country=None` keeps the names of all countries.
     """
     newest_clause_first = pl.col("parspread").sort_by(
         ["docclause", "parspread"], descending=[True, False]
     )
+    quotes = cds_spreads.lazy().filter(
+        (pl.col("date") >= start_date)
+        & (pl.col("date") <= end_date)
+        & (pl.col("tenor").is_in(list(QUOTED_YEARS)))
+        & (pl.col("tier") == "SNRFOR")
+        & (pl.col("parspread") > 0)
+    )
+    if country is not None:
+        quotes = quotes.filter(pl.col("country") == country)
     return (
-        cds_spreads.lazy()
-        .filter(
-            (pl.col("date") >= start_date)
-            & (pl.col("date") <= end_date)
-            & (pl.col("country") == "United States")
-            & (pl.col("tenor").is_in(list(TENOR_YEARS)))
-            & (pl.col("tier") == "SNRFOR")
-            & (pl.col("parspread") > 0)
-        )
-        .group_by(["date", "ticker", "tenor"])
+        quotes.group_by(["date", "ticker", "tenor"])
         .agg(newest_clause_first.first())
         .sort(["ticker", "tenor", "date"])
         .collect()
+    )
+
+
+def drop_broken_curves(quotes, max_ratio=MAX_CURVE_RATIO):
+    """
+    Drop a 3Y, 7Y or 10Y quote more than `max_ratio` times above or below the 5Y quote.
+
+    Delta Air Lines on 30 April 2007 has 1% at 5 years and 51% at 10 years: two curves
+    in one. Such a quote makes a monthly return of 239%. A quote without a 5Y quote on
+    the same day is dropped too, because it cannot be checked. The 1Y quote is not
+    tested: it is often far below the 5Y quote.
+    """
+    spread_5y = quotes.filter(pl.col("tenor") == "5Y").select(
+        ["ticker", "date", pl.col("parspread").alias("spread_5y")]
+    )
+    ratio = pl.col("parspread") / pl.col("spread_5y")
+    return (
+        quotes.join(spread_5y, on=["ticker", "date"], how="inner")
+        .filter((pl.col("tenor") == "1Y") | ratio.is_between(1 / max_ratio, max_ratio))
+        .drop("spread_5y")
+        .sort(["ticker", "tenor", "date"])
     )
 
 
@@ -118,14 +135,15 @@ def calc_discount_factors(raw_rates, short_rates, dates):
     return pd.DataFrame(np.exp(-rates * quarters), index=dates, columns=quarters)
 
 
-def calc_risky_duration(spread_5y, discount_factors, tenor_years):
+def calc_risky_duration(spread, discount_factors, tenor_years):
     """
     RD = 1/4 * sum over the 4M quarters of survival probability x discount factor.
 
-    The hazard rate is flat and comes from the 5Y spread: 4 * log(1 + CDS / (4L)).
-    `discount_factors` has one row per spread and one column per quarter.
+    The hazard rate is flat and comes from the spread: 4 * log(1 + S / (4L)), as in He,
+    Kelly, and Manela (2017, footnote 27). `discount_factors` has one row per spread and
+    one column per quarter.
     """
-    hazard_rate = 4 * np.log1p(np.asarray(spread_5y) / (4 * LOSS_GIVEN_DEFAULT))
+    hazard_rate = 4 * np.log1p(np.asarray(spread) / (4 * LOSS_GIVEN_DEFAULT))
     risky_duration = np.zeros(len(hazard_rate))
     for j in range(1, 4 * tenor_years + 1):
         risky_duration += np.exp(-j * hazard_rate / 4) * discount_factors[:, j - 1]
@@ -135,132 +153,128 @@ def calc_risky_duration(spread_5y, discount_factors, tenor_years):
     return risky_duration
 
 
-def calc_daily_contract_returns(quotes, raw_rates, short_rates):
+def get_month_end_quotes(quotes):
     """
-    Daily excess return to selling protection, by contract (ticker and tenor).
+    The last quote of each contract in each month.
 
-    A position for month t opens at the last quote of month t-1, if that is within
-    FORMATION_WINDOW_DAYS of the end of the month, or else at the first quote of month t.
-    It is held over gaps in the quotes: the first quote after a gap books the whole
-    change in the spread and the carry of each weekday since the last quote. The return
-    is null on the quote that opens a position.
-
-    The capital loss is at most the loss given default. The formula is linear in the
-    spread and can pass that when a name jumps towards default.
+    `opens` says whether a position can start from it: it must be within
+    FORMATION_WINDOW_DAYS of the last quote date of the month in the whole market.
     """
-    spread_5y = quotes.filter(pl.col("tenor") == "5Y").select(
-        ["ticker", "date", pl.col("parspread").alias("spread_5y")]
-    )
-    quotes = quotes.join(spread_5y, on=["ticker", "date"], how="inner")
-
-    dates = quotes["date"].unique().sort()
-    discount_factors = calc_discount_factors(
-        raw_rates, short_rates, dates.to_pandas()
-    ).values
-
-    frames = []
-    for tenor, tenor_years in TENOR_YEARS.items():
-        contracts = quotes.filter(pl.col("tenor") == tenor)
-        rows = np.searchsorted(dates.to_numpy(), contracts["date"].to_numpy())
-        risky_duration = np.empty(len(contracts))
-        for i in range(0, len(contracts), 500_000):  # in pieces, to save memory
-            piece = slice(i, i + 500_000)
-            risky_duration[piece] = calc_risky_duration(
-                contracts["spread_5y"].to_numpy()[piece],
-                discount_factors[rows[piece]],
-                tenor_years,
-            )
-        frames.append(
-            contracts.with_columns(pl.Series("risky_duration", risky_duration))
-        )
-
-    contract = ["ticker", "tenor"]
-    last_date = pl.col("date").shift(1).over(contract)
-    days = pl.business_day_count(last_date.dt.date(), pl.col("date").dt.date())
-    carry = pl.col("parspread").shift(1).over(contract) / CARRY_DAYS * days
-    spread_change = pl.col("parspread") - pl.col("parspread").shift(1).over(contract)
-    capital_loss = spread_change * pl.col("risky_duration").shift(1).over(contract)
-    capital_loss = capital_loss.clip(upper_bound=LOSS_GIVEN_DEFAULT)
-
-    month = pl.col("date").dt.truncate("1mo")
-    month_ends = (
-        quotes.group_by(month.dt.offset_by("1mo").alias("Month"))
-        .agg(pl.col("date").max().alias("last_month_end"))
-    )
-    window_start = pl.col("last_month_end") - pl.duration(days=FORMATION_WINDOW_DAYS)
-    is_held = (last_date >= pl.col("Month")) | (last_date >= window_start)
+    window = pl.duration(days=FORMATION_WINDOW_DAYS)
     return (
-        pl.concat(frames)
-        .with_columns(month.alias("Month"))
-        .join(month_ends, on="Month", how="left")
-        .sort(["ticker", "tenor", "date"])
-        .with_columns(pl.when(is_held).then(carry - capital_loss).alias("daily_return"))
-        .select(["ticker", "tenor", "date", "daily_return"])
-    )
-
-
-def calculate_monthly_contract_returns(daily_contract_returns):
-    """
-    Compound the daily returns of each contract within the month.
-    """
-    return (
-        daily_contract_returns.filter(pl.col("daily_return").is_not_null())
-        .with_columns(pl.col("date").dt.truncate("1mo").alias("Month"))
+        quotes.with_columns(pl.col("date").dt.truncate("1mo").alias("Month"))
+        .sort("date")
         .group_by(["ticker", "tenor", "Month"])
-        .agg(((pl.col("daily_return") + 1).product() - 1).alias("monthly_return"))
+        .agg(pl.col("date").last(), pl.col("parspread").last())
+        .with_columns(
+            (pl.col("date").max().over("Month") - pl.col("date") <= window).alias("opens")
+        )
         .sort(["ticker", "tenor", "Month"])
     )
 
 
-def assign_credit_quintiles(quotes):
+def calc_monthly_contract_returns(month_ends, raw_rates, short_rates):
+    """
+    One-month excess return to selling protection, by contract (ticker and tenor).
+
+    The position opens at the last quote of month t-1 and is valued at the last quote of
+    month t. When the quotes stop inside month t, that is the last quote before they
+    stop: a default itself is not booked. A contract with no quote in month t has no
+    return.
+    """
+    opening = month_ends.filter(pl.col("opens")).select(
+        "ticker",
+        "tenor",
+        pl.col("Month").dt.offset_by("1mo"),
+        pl.col("parspread").alias("open_spread"),
+    )
+    shorter = month_ends.select(
+        "ticker",
+        pl.col("tenor").alias("shorter_tenor"),
+        "date",
+        pl.col("parspread").alias("shorter_spread"),
+    )
+    positions = (
+        month_ends.filter(pl.col("tenor").is_in(list(TENOR_YEARS)))
+        .join(opening, on=["ticker", "tenor", "Month"], how="inner")
+        .with_columns(
+            pl.col("tenor").replace_strict(NEXT_SHORTER).alias("shorter_tenor"),
+            pl.col("tenor").replace_strict(TENOR_YEARS).alias("years"),
+        )
+        .join(shorter, on=["ticker", "shorter_tenor", "date"], how="left")
+        .with_columns(
+            (
+                pl.col("years")
+                - pl.col("shorter_tenor").replace_strict(QUOTED_YEARS)
+            ).alias("gap_years")
+        )
+        # The spread for one month less; the same spread if there is no shorter quote
+        .with_columns(
+            (
+                pl.col("parspread")
+                - (pl.col("parspread") - pl.col("shorter_spread"))
+                / pl.col("gap_years")
+                / 12
+            )
+            .fill_null(pl.col("parspread"))
+            .alias("close_spread")
+        )
+        .sort(["ticker", "tenor", "Month"])
+    )
+
+    dates = positions["date"].unique().sort()
+    discount_factors = calc_discount_factors(
+        raw_rates, short_rates, dates.to_pandas()
+    ).values
+    risky_duration = np.empty(len(positions))
+    spread = positions["close_spread"].to_numpy()
+    rows = np.searchsorted(dates.to_numpy(), positions["date"].to_numpy())
+    tenors = positions["tenor"].to_numpy()
+    for tenor, years in TENOR_YEARS.items():
+        is_tenor = tenors == tenor
+        discount = discount_factors[rows[is_tenor]]
+        full = calc_risky_duration(spread[is_tenor], discount, years)
+        # Take away the last month of premiums
+        survival = (1 + spread[is_tenor] / (4 * LOSS_GIVEN_DEFAULT)) ** (-4 * years)
+        risky_duration[is_tenor] = full - survival * discount[:, 4 * years - 1] / 12
+
+    return positions.with_columns(
+        pl.Series("risky_duration", risky_duration)
+    ).select(
+        "ticker",
+        "tenor",
+        "Month",
+        (
+            pl.col("open_spread") / 12
+            - (pl.col("close_spread") - pl.col("open_spread")) * pl.col("risky_duration")
+        ).alias("monthly_return"),
+    )
+
+
+def assign_credit_quintiles(month_ends):
     """
     Credit quintile of each ticker in each month (1 = safest, 5 = riskiest).
 
     The sort for month t uses the last 5Y quote of month t-1, so it is known before
-    the return begins. That quote must be within a week of the last quote date of the
-    month and at most MAX_FORMATION_SPREAD.
+    the return begins. That quote must be able to open a position and be at most
+    MAX_FORMATION_SPREAD.
     """
-    formation = (
-        quotes.filter(pl.col("tenor") == "5Y")
-        .with_columns(pl.col("date").dt.truncate("1mo").alias("Month"))
-        .sort("date")
-        .group_by(["ticker", "Month"])
-        .agg([pl.col("date").last(), pl.col("parspread").last()])
-        .with_columns(pl.col("date").max().over("Month").alias("month_end"))
-        .filter(
-            (
-                pl.col("month_end") - pl.col("date")
-                <= pl.duration(days=FORMATION_WINDOW_DAYS)
-            )
-            & (pl.col("parspread") <= MAX_FORMATION_SPREAD)
-        )
-        .with_columns(pl.col("Month").dt.offset_by("1mo"))
-    )
+    formation = month_ends.filter(
+        (pl.col("tenor") == "5Y")
+        & pl.col("opens")
+        & (pl.col("parspread") <= MAX_FORMATION_SPREAD)
+    ).with_columns(pl.col("Month").dt.offset_by("1mo"))
 
-    credit_quantiles = formation.group_by("Month").agg(
-        [
-            pl.col("parspread").quantile(0.2).alias("q1"),
-            pl.col("parspread").quantile(0.4).alias("q2"),
-            pl.col("parspread").quantile(0.6).alias("q3"),
-            pl.col("parspread").quantile(0.8).alias("q4"),
-        ]
+    cuts = formation.group_by("Month").agg(
+        pl.col("parspread").quantile(q / 5, "linear").alias(f"cut{q}")
+        for q in range(1, 5)
     )
-
+    quintile = 1 + sum(
+        (pl.col("parspread") > pl.col(f"cut{q}")).cast(pl.Int32) for q in range(1, 5)
+    )
     return (
-        formation.join(credit_quantiles, on="Month")
-        .with_columns(
-            pl.when(pl.col("parspread") <= pl.col("q1"))
-            .then(1)
-            .when(pl.col("parspread") <= pl.col("q2"))
-            .then(2)
-            .when(pl.col("parspread") <= pl.col("q3"))
-            .then(3)
-            .when(pl.col("parspread") <= pl.col("q4"))
-            .then(4)
-            .otherwise(5)
-            .alias("credit_quantile")
-        )
-        .select(["ticker", "Month", "credit_quantile"])
+        formation.join(cuts, on="Month")
+        .select("ticker", "Month", quintile.alias("credit_quantile"))
         .sort(["ticker", "Month"])
     )
 
@@ -310,29 +324,24 @@ def run_cds_calculation(
 
     Returns the monthly contract returns and the scaled monthly portfolio returns.
     """
-    start_time = time.time()
-
-    print("\n1. Selecting one quote per ticker, tenor and date...")
     quotes = select_quotes(cds_spreads, start_date, end_date)
-    print(f"   Kept {len(quotes):,} quotes")
+    print(f">> {len(quotes):,} quotes")
+    clean = drop_broken_curves(quotes)
+    print(f">> {len(quotes) - len(clean):,} dropped: they do not fit their curve")
 
-    print("\n2. Calculating contract returns...")
-    daily_returns = calc_daily_contract_returns(quotes, raw_rates, short_rates)
+    month_ends = get_month_end_quotes(clean)
     contract_returns = (
-        calculate_monthly_contract_returns(daily_returns)
-        .join(assign_credit_quintiles(quotes), on=["ticker", "Month"], how="left")
+        calc_monthly_contract_returns(month_ends, raw_rates, short_rates)
+        .join(assign_credit_quintiles(month_ends), on=["ticker", "Month"], how="left")
         .select(["ticker", "tenor", "Month", "credit_quantile", "monthly_return"])
         .sort(["ticker", "tenor", "Month"])
     )
-    print(f"   Generated {len(contract_returns):,} monthly contract returns")
+    print(f">> {len(contract_returns):,} monthly contract returns")
 
-    print("\n3. Calculating portfolio returns...")
     portfolio_returns = scale_to_5y_volatility(
         calculate_portfolio_returns(contract_returns)
     )
-    print(f"   Generated returns for {len(portfolio_returns.columns) - 1} portfolios")
-    print(f"\nTotal time: {_format_elapsed_time(time.time() - start_time)}")
-
+    print(f">> {len(portfolio_returns.columns) - 1} portfolios")
     return contract_returns, portfolio_returns
 
 
@@ -348,33 +357,14 @@ def load_contract_returns(data_dir=DATA_DIR):
 
 def main():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-
-    print("\nCDS Return Calculation Script")
-    print(f"Data directory: {DATA_DIR}")
-
-    print("\nLoading interest rate data...")
-    raw_rates = pull_fed_yield_curve.load_fed_yield_curve(data_dir=DATA_DIR)
-    short_rates = pull_fred.load_fred(data_dir=DATA_DIR)
-
-    print("Loading CDS spread data...")
-    cds_spreads = pl.scan_parquet(DATA_DIR / "markit_cds.parquet")
-
     contract_returns, portfolio_returns = run_cds_calculation(
-        raw_rates=raw_rates,
-        short_rates=short_rates,
-        cds_spreads=cds_spreads,
-        start_date=START_DATE,
-        end_date=END_DATE,
+        raw_rates=pull_fed_yield_curve.load_fed_yield_curve(data_dir=DATA_DIR),
+        short_rates=pull_fred.load_fred(data_dir=DATA_DIR),
+        cds_spreads=pl.scan_parquet(DATA_DIR / "markit_cds.parquet"),
     )
-
-    print("\nSaving results...")
     contract_returns.write_parquet(DATA_DIR / "markit_cds_contract_returns.parquet")
-    print("  Saved contract returns")
-
     portfolio_returns.write_parquet(DATA_DIR / "markit_cds_returns.parquet")
-    print("  Saved portfolio returns")
-
-    print("\nCalculation complete!")
+    print(">> Saved the contract and portfolio returns")
 
 
 if __name__ == "__main__":

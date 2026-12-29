@@ -1,5 +1,16 @@
 # Changelog
 
+## December 28, 2026
+
+New method for both files, and a third file.
+
+- **Returns.** One contract is held for the month and valued with the risky duration at the new spread, as in Palhares (2014). Before, daily returns with the duration of the day before were compounded, as in He, Kelly, and Manela (2017). That formula could lose more than the loss given default, and it left out the gain from the shorter maturity.
+- **Distressed names.** The limit for a portfolio is a 5Y spread of 10%, not 50%.
+- **Broken curves.** Quotes that do not fit the credit curve of their day are dropped.
+- **Result.** The average gap to Table 1 of Palhares goes from 60 to 16 basis points a year. The 5Y return of the riskiest quintile goes from 304 to 540 (paper: 546).
+- **New file:** `ftsfr_cds_hkm_portfolio_returns.parquet` replicates the 20 portfolios of He, Kelly, and Manela.
+- **Contract-months:** 627,073, from 653,389. A contract now needs a quote at the end of the month before.
+
 ## December 2026
 
 Both files published before this date were wrong. Do not use them.

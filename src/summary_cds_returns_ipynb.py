@@ -22,7 +22,7 @@ DATA_DIR = BASE_DIR / "_data"
 """
 ## Data Overview
 
-The return formula is from He, Kelly, and Manela (2017); the portfolios are from Palhares (2014):
+The returns and the portfolios are those of Palhares (2014):
 
 - **20 portfolios**: 4 tenors (3Y, 5Y, 7Y, 10Y) × 5 credit quintiles (Q1-Q5)
 - **Tenor**: CDS contract maturity
@@ -31,12 +31,13 @@ The return formula is from He, Kelly, and Manela (2017); the portfolios are from
 ### CDS Return Formula
 
 $$
-\\text{CDS Return}_t = \\frac{\\text{CDS}_{t-1}}{250} - \\Delta \\text{CDS}_t \\times \\text{RD}_{t-1}
+\\text{Return} = \\frac{S_0}{12} - (S_1 - S_0) \\times \\text{RD}_1
 $$
 
 Where:
-- First term: Premium that the seller of protection earns in one day
-- Second term: Loss of the seller when the spread rises (RD is the risky duration)
+- $S_0$ is the spread at the end of the month before, and $S_1$ the spread at the end of the month for the maturity that is left
+- First term: Premium that the seller of protection earns in one month
+- Second term: Loss of the seller when the spread rises (RD is the risky duration at the end of the month)
 
 ### Data Sources
 
@@ -44,6 +45,25 @@ Where:
 - Federal Reserve zero-coupon yield curve (GSW model)
 - FRED Treasury yields for short maturities
 """
+
+# %%
+"""
+## Comparison with the Papers
+
+Means and standard errors next to table 1 of Palhares (2014), in basis points a year:
+"""
+
+# %%
+pd.read_csv(BASE_DIR / "_output" / "palhares_table1.csv", index_col=0).round(0)
+
+# %%
+"""
+Our replication of the CDS portfolios of He, Kelly, and Manela (2017), next to the CDS column of
+their tables 4 and 5, in percent a quarter:
+"""
+
+# %%
+pd.read_csv(BASE_DIR / "_output" / "hkm_tables_4_and_5.csv", index_col=0).round(2)
 
 # %%
 """
