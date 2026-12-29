@@ -73,8 +73,17 @@ Table 1, average returns in basis points a year, April 2002 to February 2013. Vo
 **The 6% rule.** With all quotes kept, the riskiest portfolio has three times the posted volatility, and loses 12.7% in October 2008 where the posted one loses 2.0%. The posted portfolio 20 loses less in that month than each of the nine portfolios before it. We get returns like the posted ones only if quotes above 6% are thrown out on the day they appear. A name that passes 6% then drops out before its loss is booked.
 
 - The paper does not state this rule. We infer it: of 640 combinations of a quote limit and other choices, this one fits best, and the same limit is best in 2002–2006 and in 2007–2009. In 2010–2012, 4% fits a little better. Another version of the Markit data could have the same effect.
+- It does not come from our choice of quotes. In December 2026 we repeated the replication with quotes for three restructuring clauses (XR, MR, CR), with and without the minimum of 3 contributors, and with all US names or only those in CRSP. In each of the 12 versions, portfolio 20 has 2.8 to 5.2 times the posted volatility if all quotes are kept, and 0.7 to 0.8 times with the 6% rule. The correlation for portfolio 20 is highest with 6% in 11 of the 12.
 - The rule uses hindsight, so the riskiest portfolios look too good.
-- **The price of capital risk in CDS depends on it:** 7.75 with the rule, 2.69 without it, and close to zero in the Palhares portfolios.
+- **The price of capital risk in CDS depends on it.** The paper has 11.08, with a t-statistic of 3.44. Our estimate is 7.75 with the rule, 2.69 without it, and close to zero in the Palhares portfolios. Over the 12 versions:
+
+  | Quotes dropped above | 6% | 8% | 10% | 15% | None |
+  |---|---|---|---|---|---|
+  | Price of capital risk, lowest | 3.0 | -13.3 | -9.5 | -9.6 | -10.6 |
+  | Price of capital risk, highest | 11.8 | -1.1 | -1.7 | 7.6 | 8.0 |
+  | Mean correlation with the posted returns | 0.84 to 0.89 | 0.85 to 0.90 | 0.85 to 0.90 | 0.85 to 0.89 | 0.82 to 0.88 |
+
+  Versions that fit the posted returns about equally well give opposite signs. These are point estimates; we have not computed their standard errors.
 
 **The posted returns are therefore not a test of whether CDS returns are right.** We use them to check our replication, and Palhares's table to check the recommended portfolios.
 
