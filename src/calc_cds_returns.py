@@ -259,8 +259,9 @@ def find_defaults(cds_spreads, credit_events):
     """
     Tickers that defaulted while they were quoted: ticker, default date, loss.
 
-    The loss is 1 less the auction price of the senior debt. A restructuring is not a
-    credit event under the no-restructuring clause.
+    The loss is 1 less the auction price of the senior debt, and never negative: a buyer
+    of protection does not pay if the bonds are worth more than par. A restructuring is
+    not a credit event under the no-restructuring clause.
     """
     events = (
         pl.DataFrame(credit_events)
@@ -270,7 +271,7 @@ def find_defaults(cds_spreads, credit_events):
             & pl.col("auctionprice").is_not_null()
         )
         .group_by("redcode", "defaultdate")
-        .agg((1 - pl.col("auctionprice").mean() / 100).alias("loss"))
+        .agg((1 - pl.col("auctionprice").mean() / 100).clip(lower_bound=0).alias("loss"))
     )
     silent = pl.col("defaultdate") - pl.col("date")
     return (
@@ -296,7 +297,9 @@ def book_defaults(contract_returns, month_ends, defaults):
     """
     Set the return of the last position before a default to minus the loss.
 
-    The last position is the one from the last month-end quote before the default. It
+    The last position is the one from the last month-end quote before the default. If the
+    quotes stop in the middle of a month, and the default comes in a later month, nobody
+    could leave that position at a month-end price, so it bears the loss. The loss
     replaces the return to the last quote, if there is one. Quotes can go on for some
     days after the default; the position that they would open is dropped.
     """

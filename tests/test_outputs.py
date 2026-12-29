@@ -10,11 +10,13 @@ import pandas as pd
 import pytest
 from compare_to_papers import (
     HKM_PAPER,
+    PALHARES_MEAN,
     compare_with_posted,
     hkm_tables,
     load_factors,
     load_posted,
     load_wide,
+    palhares_long_short,
     palhares_table1,
 )
 
@@ -92,15 +94,34 @@ def test_replicates_the_standard_errors_of_palhares(portfolios):
     assert ratio.between(0.85, 1.45).all(), ratio
 
 
-def test_the_match_does_not_hang_on_the_spread_limit(data):
+def test_long_minus_short_contracts(portfolios):
     """
-    With defaults booked, for public companies, each mean is within one standard error
-    of the paper for every limit, and also without a limit.
+    His main result. Ours is higher in every quintile, by up to 1.2 of his standard errors.
+    """
+    table = palhares_long_short(portfolios)
+    assert (table["mean"] > 0).all()
+    assert table["gap_in_se"].abs().max() < 1.5, table
+    assert (table["mean_paper"].diff().dropna() > 0).all()  # the numbers of the paper
+    # The column of the paper is the difference of two others
+    assert np.allclose(table["mean_paper"], PALHARES_MEAN[:, 0] - PALHARES_MEAN[:, 3], atol=0.02)
+
+
+def test_what_the_notes_say_about_the_spread_limit(data, portfolios):
+    """
+    For all names, 10% is the limit that fits best, and 8% to 15% are nearly as good. For
+    public companies, each mean is within one standard error with any limit from 8% up.
     """
     path = data("spread_limits.csv", folder="_output")
-    table = pd.read_csv(path).query("names == 'public' and defaults == 'yes'")
-    assert len(table) == 6
-    assert (table["largest_gap_in_se"] < 1).all(), table
+    table = pd.read_csv(path, keep_default_na=False).query("defaults == 'yes'")
+    assert len(table) == 20
+    everyone = table[table["names"] == "all"].set_index("limit")
+    assert everyone["mean_gap"].idxmin() == "10%"
+    assert (everyone.loc[["8%", "12%", "15%"], "mean_gap"] < 25).all(), everyone
+    public = table[(table["names"] == "public") & ~table["limit"].isin(["5%", "6%"])]
+    assert (public["largest_gap_in_se"] < 1).all(), public
+    # The file is not from an older version of the code
+    gap = palhares_table1(portfolios).eval("mean - mean_paper").abs().mean()
+    assert everyone.loc["10%", "mean_gap"] == pytest.approx(gap, abs=0.01)
 
 
 def test_booking_defaults_brings_us_closer_without_a_limit(data):
@@ -174,7 +195,7 @@ def flagged(data):
 def test_nobody_loses_more_than_the_loss_given_default(flagged):
     defaults = flagged[flagged["default"]]
     assert flagged.loc[~flagged["default"], "monthly_return"].min() > -0.6
-    assert defaults["monthly_return"].between(-1, 0.06).all()
+    assert defaults["monthly_return"].between(-1, 0).all()
 
 
 @pytest.mark.parametrize(

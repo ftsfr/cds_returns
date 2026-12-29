@@ -198,10 +198,26 @@ def test_default_costs_one_less_the_auction_price():
 
 
 def test_default_after_the_last_quote_is_booked_on_the_last_position():
-    """The quotes stop at the end of February and the company files in April."""
-    returns = default_returns(quoted_until("2020-02-28"), bankruptcy("2020-04-06"))
+    """The quotes stop at the end of February and the company files in May."""
+    returns = default_returns(quoted_until("2020-02-28"), bankruptcy("2020-05-15"))
     assert returns[3] == pytest.approx(-0.8)
     assert 4 not in returns
+
+
+def test_a_position_that_cannot_be_left_bears_the_default():
+    """
+    Great Lakes in 2009: the quotes stop in the middle of a month, and the default comes
+    in a later one. There is no month-end price at which to leave the position.
+    """
+    returns = default_returns(quoted_until("2020-02-14"), bankruptcy("2020-04-06"))
+    assert returns[2] == pytest.approx(-0.8)
+    assert 3 not in returns and 4 not in returns
+
+
+def test_bonds_above_par_give_no_gain():
+    """The buyer of protection does not have to pay if the bonds are worth more than par."""
+    returns = default_returns(quoted_until("2020-03-10"), bankruptcy("2020-03-11", price=105.75))
+    assert returns[3] == 0
 
 
 def test_quotes_after_the_default_open_no_position():
@@ -216,7 +232,7 @@ def test_quotes_after_the_default_open_no_position():
         bankruptcy("2020-03-11", kind="RESTRUCTURING"),  # not covered by the XR clause
         bankruptcy("2020-03-11", tier="SUB"),  # another debt class
         bankruptcy("2020-03-11", price=None),  # no auction was held
-        bankruptcy("2020-12-15"),  # long after the last quote
+        bankruptcy("2020-06-25"),  # long after the last quote
         bankruptcy("2019-12-15"),  # before the first quote
     ],
 )

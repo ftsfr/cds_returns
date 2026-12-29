@@ -5,10 +5,10 @@
 New method for both files, and a third file.
 
 - **Returns.** One contract is held for the month and valued with the risky duration at the new spread, as in Palhares (2014). Before, daily returns with the duration of the day before were compounded, as in He, Kelly, and Manela (2017). That formula could lose more than the loss given default, and it left out the gain from the shorter maturity.
-- **Defaults.** When a company defaults, the return is minus the loss given default, from the auction price. There are 73. Before, the return ended with the last quote.
+- **Defaults.** When a company defaults, the return is minus the loss given default, from the auction price. There are 73. A price above par counts as no loss. Before, the return ended with the last quote.
 - **Distressed names.** The limit for a portfolio is a 5Y spread of 10%, not 50%.
 - **Broken curves.** Quotes that do not fit the credit curve of their day are dropped.
-- **Result.** The average gap to Table 1 of Palhares goes from 60 to 15 basis points a year. The 5Y return of the riskiest quintile goes from 304 to 533 (paper: 546).
+- **Result.** The average gap to Table 1 of Palhares goes from 60 to 15 basis points a year. The 5Y return of the riskiest quintile goes from 304 to 533 (paper: 546). The 10% limit is part of this: it is the limit that fits the table best.
 - **New file:** `ftsfr_cds_hkm_portfolio_returns.parquet` replicates the 20 portfolios of He, Kelly, and Manela.
 - **Contract-months:** 627,122, from 653,389. A contract now needs a quote at the end of the month before.
 

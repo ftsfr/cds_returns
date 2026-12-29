@@ -2,7 +2,7 @@
 
 Monthly excess returns to selling protection on US companies with single-name credit default swaps (CDS), from 2001 to 2023.
 
-**Replication.** The portfolios follow Palhares (2014) and replicate his Table 1: each of the 20 average returns is within one of his standard errors. A second file replicates the CDS portfolios of He, Kelly, and Manela (2017), Table 4, with a mean correlation of 0.89 with the returns that they post (see the [replication notes](docs_src/replication_notes.md#comparison-with-palhares-2014)).
+**Replication.** The portfolios follow Palhares (2014) and replicate his Table 1: each of the 20 average returns is within one of his standard errors, with a limit on the spread that is our choice. A second file replicates the CDS portfolios of He, Kelly, and Manela (2017), Table 4, with a mean correlation of 0.89 with the returns that they post (see the [replication notes](docs_src/replication_notes.md#comparison-with-palhares-2014)).
 
 ## What you get
 

@@ -204,8 +204,8 @@ docs = """
 Monthly excess returns to selling 5-year CDS protection: 20 portfolios sorted on the spread, from
 CDS_01 (safest) to CDS_20 (riskiest).
 
-**For comparisons with the paper only.** To match the returns that the authors post, quotes above
-6% are thrown out on the day they appear. The loss on the day a name passes 6% is then lost, so the
+**For comparisons with the paper only.** The returns that the authors post lack some losses. To come
+close to them, quotes above 6% are thrown out on the day they appear. This rule is our inference. The loss on the day a name passes 6% is then lost, so the
 riskiest portfolios look too good. For other uses, take `ftsfr_cds_portfolio_returns`.
 
 ### Columns

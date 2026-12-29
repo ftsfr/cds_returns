@@ -3,7 +3,8 @@ How do the results depend on the 10% spread limit, which is our choice?
 
 Writes _output/spread_limits.csv: the distance to table 1 of Palhares (2014) for several
 limits, for all US names and for public companies only (a close name match in CRSP, as
-Palhares uses CRSP and Compustat), with and without the losses at default.
+Palhares uses CRSP and Compustat), with and without the losses at default. Also the price
+of capital risk of He, Kelly, and Manela (2017) in these portfolios.
 """
 
 import sys
@@ -18,13 +19,13 @@ import chartbook
 import pull_fed_yield_curve
 import pull_fred
 import pull_markit_cds
-from compare_to_papers import palhares_table1
+from compare_to_papers import hkm_tables, load_factors, load_posted, palhares_table1
 
 BASE_DIR = chartbook.env.get_project_root()
 DATA_DIR = BASE_DIR / "_data"
 OUTPUT_DIR = BASE_DIR / "_output"
 
-LIMITS = [0.10, 0.15, 0.20, 0.30, 0.50, None]
+LIMITS = [0.05, 0.06, 0.08, 0.10, 0.12, 0.15, 0.20, 0.30, 0.50, None]
 CLOSE_NAME_MATCH = 90
 
 
@@ -48,6 +49,8 @@ def main():
         .collect()["ticker"]
     )
 
+    factors = load_factors()
+    hkm_months = load_posted().index[1:]
     rows = []
     for names, sample in [
         ("all", month_ends),
@@ -58,10 +61,14 @@ def main():
                 sample, max_spread=float("inf") if limit is None else limit
             )
             for losses, returns in [("no", marked), ("yes", booked)]:
-                portfolios = calc.calculate_portfolio_returns(
-                    returns.join(quintiles, on=["ticker", "Month"], how="left")
+                portfolios = calc.scale_to_5y_volatility(
+                    calc.calculate_portfolio_returns(
+                        returns.join(quintiles, on=["ticker", "Month"], how="left")
+                    )
                 )
-                table = palhares_table1(portfolios.to_pandas().set_index("Month"))
+                portfolios = portfolios.to_pandas().set_index("Month")
+                table = palhares_table1(portfolios)
+                hkm = hkm_tables(portfolios.loc[hkm_months], factors)
                 gap = (table["mean"] - table["mean_paper"]).abs()
                 rows.append(
                     {
@@ -71,6 +78,7 @@ def main():
                         "mean_gap": gap.mean(),
                         "largest_gap_in_se": (gap / table["se_paper"]).max(),
                         "mean_5Y_Q5": table.loc["5Y_Q5", "mean"],
+                        "price_of_capital_risk": hkm["price of capital risk"],
                     }
                 )
     result = pd.DataFrame(rows).round(2)

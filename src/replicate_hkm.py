@@ -12,9 +12,10 @@ They print a plus sign before the second term; their text and their posted retur
 with a minus sign.
 
 Two rules are not in the paper. We infer them from the posted returns:
-- Quotes above 6% are thrown out, so the day on which a name passes 6% has no return and
-  its loss is lost. Without this rule the 20th portfolio has three times the volatility
-  that HKM post.
+- Losses are missing from them. We throw out quotes above 6%, so the day on which a name
+  passes 6% has no return and its loss is lost. With all quotes the 20th portfolio has
+  three times the volatility that HKM post. Other rules that lose losses fit as well or
+  better: see "Comparison with He, Kelly, and Manela" in the notes.
 - The names are those with a link to CRSP.
 
 Because losing days are thrown out with hindsight, the returns of the riskiest portfolios

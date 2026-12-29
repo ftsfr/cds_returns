@@ -181,6 +181,7 @@ def task_compare_to_papers():
         ],
         "targets": [
             OUTPUT_DIR / "palhares_table1.csv",
+            OUTPUT_DIR / "palhares_long_short.csv",
             OUTPUT_DIR / "hkm_posted_comparison.csv",
             OUTPUT_DIR / "hkm_tables_4_and_5.csv",
         ],
@@ -200,10 +201,12 @@ def task_check_spread_limit():
             DATA_DIR / "markit_cds.parquet",
             DATA_DIR / "markit_credit_events.parquet",
             DATA_DIR / "markit_red_crsp_link.parquet",
+            DATA_DIR / "He_Kelly_Manela_Factors_And_Test_Assets_monthly.csv",
+            DATA_DIR / "He_Kelly_Manela_Factors_And_Test_Assets.csv",
         ],
         "targets": [OUTPUT_DIR / "spread_limits.csv"],
         "verbosity": 2,
-        "task_dep": ["pull_fred", "pull_yield_curve", "pull_cds"],
+        "task_dep": ["pull_fred", "pull_yield_curve", "pull_cds", "pull_hkm"],
     }
 
 

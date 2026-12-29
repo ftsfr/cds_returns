@@ -1,7 +1,8 @@
 """
-Compare our returns with the published numbers. Writes three tables to _output:
+Compare our returns with the published numbers. Writes four tables to _output:
 
 - palhares_table1.csv: mean and standard error of the 20 portfolios, Palhares (2014)
+- palhares_long_short.csv: the 3Y minus the 10Y portfolio of each quintile, his main result
 - hkm_posted_comparison.csv: our replication of the 20 portfolios of He, Kelly, and
   Manela (2017, HKM) next to the series they post, with and without the 6% rule
 - hkm_tables_4_and_5.csv: the CDS column of tables 4 and 5 of HKM
@@ -43,6 +44,10 @@ PALHARES_SE = np.array(
         [263.41, 242.75, 227.87, 214.27],
     ]
 )
+
+# Column L-S of the same table: 3 years minus 10 years, by quintile, and its standard errors
+PALHARES_LONG_SHORT = np.array([36.29, 51.78, 87.96, 89.44, 129.95])
+PALHARES_LONG_SHORT_SE = np.array([12.25, 17.37, 25.75, 42.46, 77.19])
 
 # HKM (2017), the CDS column of tables 4 and 5. Percent a quarter, 2001Q2 to 2012Q4.
 HKM_SAMPLE = slice("2001Q2", "2012Q4")
@@ -89,6 +94,21 @@ def palhares_table1(portfolios):
                 }
             )
     return pd.DataFrame(rows).set_index("portfolio")
+
+
+def palhares_long_short(portfolios):
+    """The 3Y portfolio minus the 10Y portfolio of each quintile, next to his."""
+    mean = palhares_table1(portfolios)["mean"]
+    ours = np.array([mean[f"3Y_Q{q}"] - mean[f"10Y_Q{q}"] for q in range(1, 6)])
+    table = pd.DataFrame(
+        {
+            "mean": ours,
+            "mean_paper": PALHARES_LONG_SHORT,
+            "se_paper": PALHARES_LONG_SHORT_SE,
+        },
+        index=pd.Index([f"Q{q}" for q in range(1, 6)], name="quintile"),
+    )
+    return table.assign(gap_in_se=(table["mean"] - table["mean_paper"]) / table["se_paper"])
 
 
 def load_posted(data_dir=DATA_DIR):
@@ -170,6 +190,9 @@ def main():
     table1 = palhares_table1(palhares)
     table1.round(2).to_csv(OUTPUT_DIR / "palhares_table1.csv")
     print(table1.round(1))
+    long_short = palhares_long_short(palhares)
+    long_short.round(2).to_csv(OUTPUT_DIR / "palhares_long_short.csv")
+    print(long_short.round(1))
 
     replication = load_wide(DATA_DIR / "ftsfr_cds_hkm_portfolio_returns.parquet")
     all_quotes = pd.read_parquet(DATA_DIR / "hkm_portfolios_all_quotes.parquet")
