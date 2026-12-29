@@ -134,6 +134,27 @@ def task_calc():
     }
 
 
+def task_replicate_hkm():
+    """Replicate the 20 CDS portfolios of He, Kelly and Manela."""
+    return {
+        "actions": ["python src/replicate_hkm.py"],
+        "file_dep": [
+            "src/replicate_hkm.py",
+            "src/calc_cds_returns.py",
+            DATA_DIR / "markit_cds.parquet",
+            DATA_DIR / "markit_red_crsp_link.parquet",
+            DATA_DIR / "fed_yield_curve.parquet",
+            DATA_DIR / "fred.parquet",
+        ],
+        "targets": [
+            DATA_DIR / "replication_hkm.parquet",
+            DATA_DIR / "hkm_portfolios_all_quotes.parquet",
+        ],
+        "verbosity": 2,
+        "task_dep": ["pull_fred", "pull_fed_yield_curve", "pull_wrds_cds"],
+    }
+
+
 def task_format():
     """Create FTSFR standardized datasets."""
     return {
@@ -153,27 +174,6 @@ def task_format():
         ],
         "verbosity": 2,
         "task_dep": ["calc", "replicate_hkm"],
-    }
-
-
-def task_replicate_hkm():
-    """Replicate the 20 CDS portfolios of He, Kelly and Manela."""
-    return {
-        "actions": ["python src/replicate_hkm.py"],
-        "file_dep": [
-            "src/replicate_hkm.py",
-            "src/calc_cds_returns.py",
-            DATA_DIR / "markit_cds.parquet",
-            DATA_DIR / "markit_red_crsp_link.parquet",
-            DATA_DIR / "fed_yield_curve.parquet",
-            DATA_DIR / "fred.parquet",
-        ],
-        "targets": [
-            DATA_DIR / "replication_hkm.parquet",
-            DATA_DIR / "hkm_portfolios_all_quotes.parquet",
-        ],
-        "verbosity": 2,
-        "task_dep": ["pull_fred", "pull_fed_yield_curve", "pull_wrds_cds"],
     }
 
 
