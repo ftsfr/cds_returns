@@ -2,7 +2,7 @@
 
 Monthly excess returns to selling protection on US companies with single-name credit default swaps (CDS), from 2001 to 2023.
 
-**Replication.** The portfolios follow Palhares (2014), Table 1: each of the 20 average returns is within one of his standard errors. A second file has the 20 portfolios of He, Kelly, and Manela (2017), Table 4, with a mean correlation of 0.89 with the returns that they post. Where our method differs from the papers, the [replication notes](docs_src/replication_notes.md#where-we-deviate-and-why) say why.
+**Replication.** The portfolios follow Palhares (2014), Table 1: each of the 20 average returns is within one of his standard errors. `cds_portfolio_returns` also has the 20 portfolios of He, Kelly, and Manela (2017), Table 4, with a mean correlation of 0.89 with the returns that they post. Where our method differs from the papers, the [replication notes](docs_src/replication_notes.md#where-we-deviate-and-why) say why.
 
 ## What you get
 
@@ -10,10 +10,9 @@ Monthly excess returns to selling protection on US companies with single-name cr
 |---|---|
 | `ftsfr_cds_portfolio_returns.parquet` | 20 portfolios: 3, 5, 7 and 10 years by credit quintile, Q1 (safest) to Q5 (riskiest) |
 | `ftsfr_cds_contract_returns.parquet` | One series per contract (`ticker_tenor`) |
-| `ftsfr_cds_hkm_portfolio_returns.parquet` | 20 portfolios of 5-year contracts by spread, `CDS_01` (safest) to `CDS_20` (riskiest), as in He, Kelly, and Manela |
-| `cds_palhares_replication.parquet`, `cds_hkm_replication.parquet` | The two sets of portfolios with choices that get closer to the papers. For comparisons only |
+| `cds_portfolio_returns.parquet` | These portfolios and the 20 by spread of He, Kelly, and Manela, each with our method and with the one closest to the paper |
 
-Columns: `unique_id`, `ds` (first day of the month) and `y` (return, as a decimal).
+Columns of the `ftsfr_` files: `unique_id`, `ds` (first day of the month) and `y` (return, as a decimal).
 
 ## Quickstart
 

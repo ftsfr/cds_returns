@@ -162,9 +162,9 @@ $$
 WRDS Markit CDS data (US names, USD contracts, XR restructuring clause, CompositeDepth5Y >= 3)
 """
 
-[dataframes.ftsfr_cds_hkm_portfolio_returns]
-name = "ftsfr_cds_hkm_portfolio_returns"
-description = "Monthly excess returns to selling 5-year CDS protection: 20 portfolios by spread, as in He, Kelly, and Manela (2017)"
+[dataframes.cds_portfolio_returns]
+name = "cds_portfolio_returns"
+description = "Monthly excess returns to selling CDS protection: two sorts into 20 portfolios, with our method and the one closest to the papers"
 sources = [
     "Markit CDS",
 ]
@@ -192,135 +192,32 @@ access_types = [
 license = "WRDS"
 restrictions = "No"
 pull_method = "Pulled from WRDS Markit CDS database"
-path = "./_data/ftsfr_cds_hkm_portfolio_returns.parquet"
-date_col = "ds"
+path = "./_data/cds_portfolio_returns.parquet"
+date_col = "date"
 docs = """
-## CDS Portfolios by Spread
+## CDS Portfolios, Every Version
 
-Monthly excess returns to selling 5-year CDS protection. The 20 portfolios are those of He, Kelly, and Manela
-(2017): US names sorted on the spread, from CDS_01 (safest) to CDS_20 (riskiest). The returns are ours, the same as
-in `ftsfr_cds_contract_returns`, with all names and all losses.
+Monthly excess returns to selling US single-name CDS protection. One row per sort, portfolio and month, with two methods side by side.
+**Use `excess_return`.** The other column is for comparisons with the papers.
 
 ### Columns
 
 | Column | Description |
 |--------|-------------|
-| unique_id | Portfolio identifier, CDS_01 to CDS_20 |
-| ds | First day of the month in which the return is earned |
-| y | Monthly excess return (decimal) |
+| date | First day of the month in which the return is earned |
+| sort | `palhares`: 4 tenors by 5 credit quintiles, scaled to the 5Y volatility of the quintile. `hkm`: 5-year contracts in 20 groups by spread, as in He, Kelly, and Manela (2017), not scaled |
+| portfolio | 3Y_Q1 to 10Y_Q5, or CDS_01 to CDS_20 |
+| tenor | Years: 3, 5, 7 or 10 |
+| credit_group | 1 is the safest, 5 or 20 the riskiest |
+| excess_return | Return (decimal) of the contract that is traded, with all names and all losses. For `palhares`, the same as `ftsfr_cds_portfolio_returns` |
+| excess_return_paper_method | Return (decimal) with the choices that bring us closest to the paper. We think that they are wrong |
 
-### Comparison with the Paper
+### The Method Closest to Each Paper
 
-The mean correlation with the 20 series that the authors post is 0.89. Theirs are calmer from portfolio 7 on, as if some losses
-were left out. The paper does not mention a filter, and we do not use one.
-`cds_hkm_replication` gets closer to their volatility with a rule that we think is wrong.
-
-### Portfolio Construction
-
-- Sorted on the last 5Y spread of the previous month, equal-weight mean of the members, not scaled
-- In 2001 a portfolio can have only one member
-"""
-
-[dataframes.cds_palhares_replication]
-name = "cds_palhares_replication"
-description = "Closest replication of the 20 CDS portfolios of Palhares (2014), for comparisons only"
-sources = [
-    "Markit CDS",
-]
-providers = [
-    "WRDS",
-]
-contact_required = [
-    "no",
-]
-pre_approved = [
-    "No",
-]
-provider_links = [
-    "https://wrds-www.wharton.upenn.edu/",
-]
-tags = [
-    "CDS",
-    "credit",
-    "returns",
-    "replication",
-]
-access_types = [
-    "WRDS Subscription",
-]
-license = "WRDS"
-restrictions = "No"
-pull_method = "Pulled from WRDS Markit CDS database"
-path = "./_data/cds_palhares_replication.parquet"
-date_col = "ds"
-docs = """
-## Replication of Palhares (2014)
-
-**For comparisons with the paper only.** For other uses, take `ftsfr_cds_portfolio_returns`.
-
-The same 20 portfolios with two choices that bring us closer to his Table 1 (an average gap of 15 basis points a year, not 27):
-
-- His formula, r = S0/12 - (S1 - S0) × RD1, which has no upfront payment. For distressed names its returns are impossible
-- Names with a 5Y spread above 10% at the sort are left out. The paper does not mention a limit. This one fits his table best
-
-### Columns
-
-| Column | Description |
-|--------|-------------|
-| unique_id | Portfolio identifier (e.g., 5Y_Q1 = 5-year tenor, quintile 1) |
-| ds | First day of the month in which the return is earned |
-| y | Monthly excess return (decimal), scaled to the 5Y volatility of the quintile |
-"""
-
-[dataframes.cds_hkm_replication]
-name = "cds_hkm_replication"
-description = "Closest replication of the 20 CDS portfolios of He, Kelly, and Manela (2017), for comparisons only"
-sources = [
-    "Markit CDS",
-]
-providers = [
-    "WRDS",
-]
-contact_required = [
-    "no",
-]
-pre_approved = [
-    "No",
-]
-provider_links = [
-    "https://wrds-www.wharton.upenn.edu/",
-]
-tags = [
-    "CDS",
-    "credit",
-    "returns",
-    "replication",
-]
-access_types = [
-    "WRDS Subscription",
-]
-license = "WRDS"
-restrictions = "No"
-pull_method = "Pulled from WRDS Markit CDS database"
-path = "./_data/cds_hkm_replication.parquet"
-date_col = "ds"
-docs = """
-## Replication of He, Kelly, and Manela (2017)
-
-**For comparisons with the paper only.** For other uses, take `ftsfr_cds_hkm_portfolio_returns`.
-
-The authors' formula is compounded daily, r = S(t-1)/250 - (S(t) - S(t-1)) × RD(t-1). The paper prints a plus sign, which does
-not agree with its own text or with the posted returns. Quotes above 6% are thrown out on the day they
-appear, and the loss of that day with them, so the riskiest portfolios look too good. This rule is our inference from the
-posted returns, and other rules fit about as well.
-
-### Columns
-
-| Column | Description |
-|--------|-------------|
-| unique_id | Portfolio identifier, CDS_01 to CDS_20 |
-| ds | First day of the month in which the return is earned |
-| y | Monthly excess return (decimal) |
+- **`palhares`.** His formula, r = S0/12 - (S1 - S0) × RD1, has no upfront payment, and names above a spread of 10% are left out. The average gap to his Table 1 is
+  15 basis points a year, not 27. For distressed names the returns of this formula are impossible, and the paper does not mention a limit.
+- **`hkm`.** The authors' formula is compounded daily, r = S(t-1)/250 - (S(t) - S(t-1)) × RD(t-1). Quotes above 6% are thrown out on the day they appear, and the loss
+  of that day with them, so the riskiest portfolios look too good. This rule is our inference from the posted returns. With our method the mean correlation with them is 0.89.
 """
 
 [charts.cds_returns_replication]

@@ -122,8 +122,8 @@ def task_calc():
         "targets": [
             DATA_DIR / "markit_cds_returns.parquet",
             DATA_DIR / "markit_cds_contract_returns.parquet",
-            DATA_DIR / "ftsfr_cds_hkm_portfolio_returns.parquet",
-            DATA_DIR / "cds_palhares_replication.parquet",
+            DATA_DIR / "markit_cds_spread_portfolios.parquet",
+            DATA_DIR / "replication_palhares.parquet",
         ],
         "verbosity": 2,
         "task_dep": ["pull_fred", "pull_yield_curve", "pull_cds"],
@@ -138,13 +138,17 @@ def task_format():
             "src/create_ftsfr_datasets.py",
             DATA_DIR / "markit_cds_returns.parquet",
             DATA_DIR / "markit_cds_contract_returns.parquet",
+            DATA_DIR / "markit_cds_spread_portfolios.parquet",
+            DATA_DIR / "replication_palhares.parquet",
+            DATA_DIR / "replication_hkm.parquet",
         ],
         "targets": [
             DATA_DIR / "ftsfr_cds_portfolio_returns.parquet",
             DATA_DIR / "ftsfr_cds_contract_returns.parquet",
+            DATA_DIR / "cds_portfolio_returns.parquet",
         ],
         "verbosity": 2,
-        "task_dep": ["calc"],
+        "task_dep": ["calc", "replicate_hkm"],
     }
 
 
@@ -161,7 +165,7 @@ def task_replicate_hkm():
             DATA_DIR / "fred.parquet",
         ],
         "targets": [
-            DATA_DIR / "cds_hkm_replication.parquet",
+            DATA_DIR / "replication_hkm.parquet",
             DATA_DIR / "hkm_portfolios_all_quotes.parquet",
         ],
         "verbosity": 2,
@@ -175,10 +179,7 @@ def task_compare_to_papers():
         "actions": ["python src/compare_to_papers.py"],
         "file_dep": [
             "src/compare_to_papers.py",
-            DATA_DIR / "ftsfr_cds_portfolio_returns.parquet",
-            DATA_DIR / "cds_palhares_replication.parquet",
-            DATA_DIR / "ftsfr_cds_hkm_portfolio_returns.parquet",
-            DATA_DIR / "cds_hkm_replication.parquet",
+            DATA_DIR / "cds_portfolio_returns.parquet",
             DATA_DIR / "hkm_portfolios_all_quotes.parquet",
             DATA_DIR / "He_Kelly_Manela_Factors_And_Test_Assets_monthly.csv",
             DATA_DIR / "He_Kelly_Manela_Factors_And_Test_Assets.csv",
@@ -224,9 +225,7 @@ def task_test():
             DATA_DIR / "markit_cds.parquet",
             DATA_DIR / "ftsfr_cds_portfolio_returns.parquet",
             DATA_DIR / "ftsfr_cds_contract_returns.parquet",
-            DATA_DIR / "ftsfr_cds_hkm_portfolio_returns.parquet",
-            DATA_DIR / "cds_palhares_replication.parquet",
-            DATA_DIR / "cds_hkm_replication.parquet",
+            DATA_DIR / "cds_portfolio_returns.parquet",
         ],
         "verbosity": 2,
         "task_dep": ["compare_to_papers", "check_spread_limit"],

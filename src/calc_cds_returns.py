@@ -578,13 +578,13 @@ def main():
     contract_returns.write_parquet(DATA_DIR / "markit_cds_contract_returns.parquet")
     portfolio_returns.write_parquet(DATA_DIR / "markit_cds_returns.parquet")
     calculate_spread_portfolios(contract_returns, month_ends).write_parquet(
-        DATA_DIR / "ftsfr_cds_hkm_portfolio_returns.parquet"
+        DATA_DIR / "markit_cds_spread_portfolios.parquet"
     )
     palhares_replication(contract_returns, month_ends).unpivot(
         index="Month", variable_name="unique_id", value_name="y"
     ).drop_nulls().rename({"Month": "ds"}).select("unique_id", "ds", "y").sort(
         "unique_id", "ds"
-    ).write_parquet(DATA_DIR / "cds_palhares_replication.parquet")
+    ).write_parquet(DATA_DIR / "replication_palhares.parquet")
     print(">> Saved the contract and portfolio returns")
 
 

@@ -4,6 +4,8 @@ Create FTSFR standardized datasets for CDS returns.
 Outputs:
 - ftsfr_cds_portfolio_returns.parquet: 20 portfolios (4 tenors x 5 credit quintiles)
 - ftsfr_cds_contract_returns.parquet: one series per contract (ticker_tenor)
+- cds_portfolio_returns.parquet: both sorts into portfolios, with our method and with the
+  one closest to the paper, side by side
 
 `y` is the monthly excess return to selling protection. `ds` is the first day of the
 month in which the return is earned.
@@ -21,6 +23,30 @@ import calc_cds_returns
 
 BASE_DIR = chartbook.env.get_project_root()
 DATA_DIR = BASE_DIR / "_data"
+
+
+def combine_portfolios(main, spread_sort, palhares, hkm):
+    """One row per sort, portfolio and month; our return beside the one closest to the paper."""
+    parts = []
+    for sort, ours, paper in [("palhares", main, palhares), ("hkm", spread_sort, hkm)]:
+        both = ours.rename(columns={"y": "excess_return"}).merge(
+            paper.rename(columns={"y": "excess_return_paper_method"}),
+            on=["unique_id", "ds"],
+            how="outer",
+            validate="one_to_one",
+        )
+        both.insert(0, "sort", sort)
+        parts.append(both)
+    df = pd.concat(parts, ignore_index=True).rename(
+        columns={"ds": "date", "unique_id": "portfolio"}
+    )
+    quintiles = df["sort"] == "palhares"
+    df["tenor"] = df["portfolio"].str.extract(r"^(\d+)Y_", expand=False).fillna("5").astype(int)
+    df["credit_group"] = df["portfolio"].str.extract(r"(\d+)$", expand=False).astype(int)
+    assert df.loc[quintiles, "credit_group"].between(1, 5).all()
+    columns = ["date", "sort", "portfolio", "tenor", "credit_group"]
+    columns += ["excess_return", "excess_return_paper_method"]
+    return df[columns].sort_values(columns[1:3] + ["date"]).reset_index(drop=True)
 
 
 def main():
@@ -104,6 +130,17 @@ def main():
     print(f"   Saved: {output_path.name}")
     print(f"   Records: {len(df_contract_long):,}")
     print(f"   Unique contracts: {df_contract_long['unique_id'].nunique()}")
+
+    # =========================================================================
+    # Every version of the portfolios, in one table
+    # =========================================================================
+    print("\n>> Creating cds_portfolio_returns...")
+    names = ["markit_cds_spread_portfolios", "replication_palhares", "replication_hkm"]
+    df_versions = combine_portfolios(
+        df_portfolio_long, *(pd.read_parquet(DATA_DIR / f"{name}.parquet") for name in names)
+    )
+    df_versions.to_parquet(DATA_DIR / "cds_portfolio_returns.parquet", index=False)
+    print(f"   Records: {len(df_versions):,}")
 
 
 if __name__ == "__main__":

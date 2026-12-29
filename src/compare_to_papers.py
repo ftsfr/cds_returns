@@ -181,16 +181,20 @@ def hkm_tables(monthly, factors):
     return pd.Series(values, index=list(HKM_PAPER))
 
 
-def load_wide(path):
-    return pd.read_parquet(path).pivot(index="ds", columns="unique_id", values="y")
+def load_wide(path, sort, column="excess_return"):
+    """One column per portfolio, from cds_portfolio_returns."""
+    df = pd.read_parquet(path)
+    return df[df["sort"] == sort].pivot(index="date", columns="portfolio", values=column)
 
 
 def main():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     pd.options.display.width = 200
 
-    palhares = load_wide(DATA_DIR / "ftsfr_cds_portfolio_returns.parquet")
-    palhares_replication = load_wide(DATA_DIR / "cds_palhares_replication.parquet")
+    path = DATA_DIR / "cds_portfolio_returns.parquet"
+    paper_method = "excess_return_paper_method"
+    palhares = load_wide(path, "palhares")
+    palhares_replication = load_wide(path, "palhares", paper_method)
     table1 = palhares_table1(palhares).join(
         palhares_table1(palhares_replication)[["mean", "se"]].add_suffix("_replication")
     )
@@ -204,8 +208,8 @@ def main():
     long_short.round(2).to_csv(OUTPUT_DIR / "palhares_long_short.csv")
     print(long_short.round(1))
 
-    ours = load_wide(DATA_DIR / "ftsfr_cds_hkm_portfolio_returns.parquet")
-    replication = load_wide(DATA_DIR / "cds_hkm_replication.parquet")
+    ours = load_wide(path, "hkm")
+    replication = load_wide(path, "hkm", paper_method)
     all_quotes = pd.read_parquet(DATA_DIR / "hkm_portfolios_all_quotes.parquet")
     posted = load_posted()
     columns = ["correlation", "mean", "volatility", "oct_2008"]

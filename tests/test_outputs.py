@@ -24,17 +24,17 @@ from compare_to_papers import (
 
 @pytest.fixture(scope="module")
 def portfolios(data):
-    return load_wide(data("ftsfr_cds_portfolio_returns.parquet"))
+    return load_wide(data("cds_portfolio_returns.parquet"), "palhares")
 
 
 @pytest.fixture(scope="module")
 def palhares_replication(data):
-    return load_wide(data("cds_palhares_replication.parquet"))
+    return load_wide(data("cds_portfolio_returns.parquet"), "palhares", "excess_return_paper_method")
 
 
 @pytest.fixture(scope="module")
 def hkm_sort(data):
-    return load_wide(data("ftsfr_cds_hkm_portfolio_returns.parquet"))
+    return load_wide(data("cds_portfolio_returns.parquet"), "hkm")
 
 
 @pytest.fixture(scope="module")
@@ -44,7 +44,7 @@ def contracts(data):
 
 @pytest.fixture(scope="module")
 def replication(data):
-    return load_wide(data("cds_hkm_replication.parquet"))
+    return load_wide(data("cds_portfolio_returns.parquet"), "hkm", "excess_return_paper_method")
 
 
 @pytest.fixture(scope="module")
@@ -66,10 +66,7 @@ def factors(data):
     "name,series",
     [
         ("ftsfr_cds_portfolio_returns", 20),
-        ("ftsfr_cds_hkm_portfolio_returns", 20),
         ("ftsfr_cds_contract_returns", None),
-        ("cds_palhares_replication", 20),
-        ("cds_hkm_replication", 20),
     ],
 )
 def test_file_format(data, name, series):
@@ -80,6 +77,22 @@ def test_file_format(data, name, series):
     assert (df["ds"].dt.day == 1).all()
     if series:
         assert df["unique_id"].nunique() == series
+
+
+def test_table_of_all_versions(data):
+    df = pd.read_parquet(data("cds_portfolio_returns.parquet"))
+    assert not df.duplicated(["sort", "portfolio", "date"]).any()
+    assert df.groupby("sort")["portfolio"].nunique().to_dict() == {"hkm": 20, "palhares": 20}
+    assert set(df.loc[df["sort"] == "hkm", "tenor"]) == {5}
+    assert set(df.loc[df["sort"] == "palhares", "tenor"]) == {3, 5, 7, 10}
+    # Its main column has the values of the FTSFR file
+    ours = df[df["sort"] == "palhares"].dropna(subset=["excess_return"])
+    ftsfr = pd.read_parquet(data("ftsfr_cds_portfolio_returns.parquet"))
+    both = ftsfr.merge(
+        ours, left_on=["unique_id", "ds"], right_on=["portfolio", "date"], validate="one_to_one"
+    )
+    assert len(both) == len(ftsfr) == len(ours)
+    assert (both["y"] == both["excess_return"]).all()
 
 
 def test_no_month_is_missing(portfolios, hkm_sort):

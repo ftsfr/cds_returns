@@ -4,13 +4,13 @@ The method in detail, comparisons with the papers, and limits of the data. For h
 
 There are two sets of portfolios. Both use the same returns, those of the contracts that are traded, and both keep all names and all losses:
 
-- **`ftsfr_cds_portfolio_returns`** has the sort of Palhares (2014): 4 tenors by 5 credit quintiles.
-- **`ftsfr_cds_hkm_portfolio_returns`** has the sort of He, Kelly, and Manela (2017, HKM): 5-year contracts in 20 portfolios by spread.
+- **`palhares`** is the sort of Palhares (2014): 4 tenors by 5 credit quintiles.
+- **`hkm`** is the sort of He, Kelly, and Manela (2017, HKM): 5-year contracts in 20 portfolios by spread.
 
-Two more files show how close we can get to the papers. **They are for comparisons only,** because they need choices that we think are wrong:
+Both are in `cds_portfolio_returns`, and the first one also in `ftsfr_cds_portfolio_returns`. The column `excess_return_paper_method` shows how close we can get to the papers. **It is for comparisons only,** because it needs choices that we think are wrong:
 
-- **`cds_palhares_replication`** treats contracts as if nothing was paid upfront, and leaves out names above a spread of 10%.
-- **`cds_hkm_replication`** uses the formula of HKM, and leaves out quotes above 6%, with their losses.
+- **`palhares`** treats contracts as if nothing was paid upfront, and leaves out names above a spread of 10%.
+- **`hkm`** uses the formula of HKM, and leaves out quotes above 6%, with their losses.
 
 ## Method
 
