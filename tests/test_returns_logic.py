@@ -9,10 +9,12 @@ from calc_cds_returns import (
     QUOTED_YEARS,
     TENOR_YEARS,
     assign_credit_quintiles,
+    book_defaults,
     calc_discount_factors,
     calc_monthly_contract_returns,
     calc_risky_duration,
     drop_broken_curves,
+    find_defaults,
     get_month_end_quotes,
     run_cds_calculation,
     select_quotes,
@@ -42,6 +44,7 @@ def make_quotes(spreads, dates=DATES, slope=0.0):
             {
                 "date": dates,
                 "ticker": ticker,
+                "redcode": "RED" + ticker,
                 "tenor": tenor,
                 "parspread": np.broadcast_to(path, len(dates)) + slope * (years - 5),
                 "country": "United States",
@@ -81,10 +84,21 @@ def one_return(quotes, tenor="5Y", month=MARCH, ticker="A", rates=None):
     return row["monthly_return"][0]
 
 
-def run(quotes, rates=None):
+def make_events(*events):
+    """Credit events from (ticker, default date, auction price, type, tier)."""
+    return pd.DataFrame(
+        [("RED" + t, pd.Timestamp(d), p, kind, tier) for t, d, p, kind, tier in events],
+        columns=["redcode", "defaultdate", "auctionprice", "event_type", "crdauc_tier"],
+    ).astype({"defaultdate": "datetime64[ns]", "auctionprice": float})
+
+
+NO_EVENTS = make_events(("NOBODY", "2020-03-01", 40.0, "BANKRUPTCY", "SNR"))
+
+
+def run(quotes, rates=None, events=NO_EVENTS):
     zero_yields, bills = rates or make_rates(2.0)
     return run_cds_calculation(
-        zero_yields, bills, quotes, start_date=DATES[0], end_date=DATES[-1]
+        zero_yields, bills, quotes, events, start_date=DATES[0], end_date=DATES[-1]
     )
 
 
@@ -152,6 +166,77 @@ def test_quotes_that_stop_inside_the_month_book_the_loss_so_far():
         pl.col("Month") > MARCH
     )
     assert set(april["ticker"]) == {"B"}
+
+
+# ---- defaults -----------------------------------------------------------------------
+
+
+def default_returns(path, events):
+    """5Y returns of ticker A by month, after the defaults are booked."""
+    quotes = make_quotes({"A": path, "B": 0.01})
+    marked = contract_returns(quotes)
+    booked = book_defaults(
+        marked, get_month_end_quotes(quotes), find_defaults(quotes, events)
+    )
+    a = booked.filter((pl.col("ticker") == "A") & (pl.col("tenor") == "5Y"))
+    return dict(zip(a["Month"].dt.month(), a["monthly_return"]))
+
+
+def quoted_until(date, spread=0.05):
+    return np.where(DATES <= date, spread, np.nan)
+
+
+def bankruptcy(date, price=20.0, kind="BANKRUPTCY", tier="SNR"):
+    return make_events(("A", date, price, kind, tier))
+
+
+def test_default_costs_one_less_the_auction_price():
+    returns = default_returns(quoted_until("2020-03-10"), bankruptcy("2020-03-11"))
+    assert returns[3] == pytest.approx(-0.8)
+    assert returns[2] == pytest.approx(0.05 / 12)
+    assert 4 not in returns
+
+
+def test_default_after_the_last_quote_is_booked_on_the_last_position():
+    """The quotes stop at the end of February and the company files in April."""
+    returns = default_returns(quoted_until("2020-02-28"), bankruptcy("2020-04-06"))
+    assert returns[3] == pytest.approx(-0.8)
+    assert 4 not in returns
+
+
+def test_quotes_after_the_default_open_no_position():
+    returns = default_returns(quoted_until("2020-04-10"), bankruptcy("2020-03-20"))
+    assert returns[3] == pytest.approx(-0.8)
+    assert 4 not in returns
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        bankruptcy("2020-03-11", kind="RESTRUCTURING"),  # not covered by the XR clause
+        bankruptcy("2020-03-11", tier="SUB"),  # another debt class
+        bankruptcy("2020-03-11", price=None),  # no auction was held
+        bankruptcy("2020-12-15"),  # long after the last quote
+        bankruptcy("2019-12-15"),  # before the first quote
+    ],
+)
+def test_other_events_are_not_booked(event):
+    returns = default_returns(quoted_until("2020-03-10"), event)
+    assert returns[3] == pytest.approx(0.05 / 12)
+
+
+def test_default_reaches_the_portfolio(market):
+    bad = make_quotes({"BAD": quoted_until("2020-03-10")})
+    events = make_events(("BAD", "2020-03-11", 0.0, "BANKRUPTCY", "SNR"))
+    quotes = pl.concat([market, bad])
+    contracts, _ = run(quotes, events=events)
+    march = contracts.filter(
+        (pl.col("Month") == MARCH)
+        & (pl.col("tenor") == "5Y")
+        & (pl.col("credit_quantile") == 5)
+    )
+    assert march.filter(pl.col("ticker") == "BAD")["monthly_return"].to_list() == [-1.0]
+    assert march["default"].sum() == 1
 
 
 # ---- duration and discounting -----------------------------------------------------

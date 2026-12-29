@@ -86,6 +86,7 @@ def task_pull_cds():
         "targets": [
             DATA_DIR / "markit_cds.parquet",
             DATA_DIR / "markit_red_crsp_link.parquet",
+            DATA_DIR / "markit_credit_events.parquet",
             DATA_DIR / "markit_cds_subsetted_to_crsp.parquet",
         ],
         "verbosity": 2,
@@ -114,6 +115,7 @@ def task_calc():
         "file_dep": [
             "src/calc_cds_returns.py",
             DATA_DIR / "markit_cds.parquet",
+            DATA_DIR / "markit_credit_events.parquet",
             DATA_DIR / "fed_yield_curve.parquet",
             DATA_DIR / "fred.parquet",
         ],
@@ -187,6 +189,24 @@ def task_compare_to_papers():
     }
 
 
+def task_check_spread_limit():
+    """Compare spread limits for the portfolios with the table of Palhares."""
+    return {
+        "actions": ["python src/check_spread_limit.py"],
+        "file_dep": [
+            "src/check_spread_limit.py",
+            "src/calc_cds_returns.py",
+            "src/compare_to_papers.py",
+            DATA_DIR / "markit_cds.parquet",
+            DATA_DIR / "markit_credit_events.parquet",
+            DATA_DIR / "markit_red_crsp_link.parquet",
+        ],
+        "targets": [OUTPUT_DIR / "spread_limits.csv"],
+        "verbosity": 2,
+        "task_dep": ["pull_fred", "pull_yield_curve", "pull_cds"],
+    }
+
+
 def task_test():
     """Check the input data, the code and the finished datasets."""
     return {
@@ -200,7 +220,7 @@ def task_test():
             DATA_DIR / "ftsfr_cds_hkm_portfolio_returns.parquet",
         ],
         "verbosity": 2,
-        "task_dep": ["compare_to_papers"],
+        "task_dep": ["compare_to_papers", "check_spread_limit"],
     }
 
 

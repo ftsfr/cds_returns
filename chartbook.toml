@@ -78,7 +78,7 @@ Monthly excess returns to selling US single-name CDS protection, as in Palhares 
 
 ### Limits
 
-- Losses at default are not included
+- Losses at default are included from 2005, when the auctions that settle CDS begin
 - The scale uses the full sample, so it is not known in real time
 - In 2001 a portfolio can have only one member
 
@@ -155,8 +155,9 @@ $$
 - RD1: the risky duration at the end of the month
 - First term: the premium of one month. Second term: the seller's loss when the spread rises
 - From Palhares (2014), equations 1 and 2
-- If the quotes stop inside a month, the return ends with the last quote
-- Losses at default are not included
+- If the company defaults, the return is minus the loss given default, from the auction price
+  (from 2005)
+- If the quotes stop for another reason, the return ends with the last quote
 - Returns of names with spreads above 10% are not reliable: the par spread is then a convention,
   and trades have a large upfront payment
 

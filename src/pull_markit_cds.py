@@ -151,6 +151,24 @@ def pull_markit_red_crsp_link(wrds_username=WRDS_USERNAME):
     return cdscrsp
 
 
+def pull_credit_events(wrds_username=WRDS_USERNAME):
+    """
+    Credit events and the prices of the auctions that settle the CDS (Creditex).
+
+    `auctionprice` is what a defaulted bond is worth, per 100 of face value.
+    """
+    print(">> Pulling credit events from WRDS...")
+    return connection(wrds_username).raw_sql(
+        """SELECT
+            redcode, defaultdate, crdauc_tier, event_type, maturitybucket,
+            auctiondate, auctionprice
+        FROM
+            markit.redentcredauc
+        """,
+        date_cols=["defaultdate", "auctiondate"],
+    )
+
+
 def right_merge_cds_crsp(
     cds_data: pd.DataFrame, cds_crsp_link: pd.DataFrame, ratio_threshold: int = 50
 ):
@@ -175,6 +193,11 @@ def load_cds_crsp_link(data_dir=DATA_DIR):
     return pd.read_parquet(path)
 
 
+def load_credit_events(data_dir=DATA_DIR):
+    path = data_dir / "markit_credit_events.parquet"
+    return pd.read_parquet(path)
+
+
 def load_cds_subsetted_to_crsp(data_dir=DATA_DIR):
     path = data_dir / "markit_cds_subsetted_to_crsp.parquet"
     return pd.read_parquet(path)
@@ -190,6 +213,10 @@ def main():
     cds_crsp_link = pull_markit_red_crsp_link(wrds_username=WRDS_USERNAME)
     cds_crsp_link.to_parquet(DATA_DIR / "markit_red_crsp_link.parquet")
     print(f">> Saved markit_red_crsp_link.parquet")
+
+    credit_events = pull_credit_events(wrds_username=WRDS_USERNAME)
+    credit_events.to_parquet(DATA_DIR / "markit_credit_events.parquet")
+    print(f">> Saved markit_credit_events.parquet")
 
     cds_crsp_merged = right_merge_cds_crsp(cds_data, cds_crsp_link, ratio_threshold=50)
     cds_crsp_merged.to_parquet(DATA_DIR / "markit_cds_subsetted_to_crsp.parquet")

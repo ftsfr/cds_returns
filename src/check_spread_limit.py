@@ -1,0 +1,82 @@
+"""
+How do the results depend on the 10% spread limit, which is our choice?
+
+Writes _output/spread_limits.csv: the distance to table 1 of Palhares (2014) for several
+limits, for all US names and for public companies only (a close name match in CRSP, as
+Palhares uses CRSP and Compustat), with and without the losses at default.
+"""
+
+import sys
+
+sys.path.insert(0, "./src")
+
+import pandas as pd
+import polars as pl
+
+import calc_cds_returns as calc
+import chartbook
+import pull_fed_yield_curve
+import pull_fred
+import pull_markit_cds
+from compare_to_papers import palhares_table1
+
+BASE_DIR = chartbook.env.get_project_root()
+DATA_DIR = BASE_DIR / "_data"
+OUTPUT_DIR = BASE_DIR / "_output"
+
+LIMITS = [0.10, 0.15, 0.20, 0.30, 0.50, None]
+CLOSE_NAME_MATCH = 90
+
+
+def main():
+    cds = pl.scan_parquet(DATA_DIR / "markit_cds.parquet")
+    quotes = calc.drop_broken_curves(calc.select_quotes(cds))
+    month_ends = calc.get_month_end_quotes(quotes)
+    marked = calc.calc_monthly_contract_returns(
+        month_ends,
+        pull_fed_yield_curve.load_fed_yield_curve(data_dir=DATA_DIR),
+        pull_fred.load_fred(data_dir=DATA_DIR),
+    )
+    defaults = calc.find_defaults(cds, pull_markit_cds.load_credit_events(DATA_DIR))
+    booked = calc.book_defaults(marked, month_ends, defaults)
+
+    link = pull_markit_cds.load_cds_crsp_link(DATA_DIR)
+    codes = link.loc[link["nameRatio"] >= CLOSE_NAME_MATCH, "redcode"].dropna().unique()
+    public = (
+        cds.filter((pl.col("tenor") == "5Y") & pl.col("redcode").is_in(list(codes)))
+        .select(pl.col("ticker").unique())
+        .collect()["ticker"]
+    )
+
+    rows = []
+    for names, sample in [
+        ("all", month_ends),
+        ("public", month_ends.filter(pl.col("ticker").is_in(public.to_list()))),
+    ]:
+        for limit in LIMITS:
+            quintiles = calc.assign_credit_quintiles(
+                sample, max_spread=float("inf") if limit is None else limit
+            )
+            for losses, returns in [("no", marked), ("yes", booked)]:
+                portfolios = calc.calculate_portfolio_returns(
+                    returns.join(quintiles, on=["ticker", "Month"], how="left")
+                )
+                table = palhares_table1(portfolios.to_pandas().set_index("Month"))
+                gap = (table["mean"] - table["mean_paper"]).abs()
+                rows.append(
+                    {
+                        "names": names,
+                        "limit": "none" if limit is None else f"{limit:.0%}",
+                        "defaults": losses,
+                        "mean_gap": gap.mean(),
+                        "largest_gap_in_se": (gap / table["se_paper"]).max(),
+                        "mean_5Y_Q5": table.loc["5Y_Q5", "mean"],
+                    }
+                )
+    result = pd.DataFrame(rows).round(2)
+    result.to_csv(OUTPUT_DIR / "spread_limits.csv", index=False)
+    print(result.to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()

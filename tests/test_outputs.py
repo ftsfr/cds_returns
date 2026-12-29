@@ -82,7 +82,7 @@ def test_replicates_the_means_of_palhares(portfolios):
     gap = table["mean"] - table["mean_paper"]
     # Each of the 20 means is within one of his standard errors
     assert (gap.abs() < table["se_paper"]).all(), table
-    # 16 basis points a year on average, for means between -17 and 597
+    # 15 basis points a year on average, for means between -17 and 597
     assert gap.abs().mean() < 25
     assert np.corrcoef(table["mean"], table["mean_paper"])[0, 1] > 0.98
 
@@ -90,6 +90,24 @@ def test_replicates_the_means_of_palhares(portfolios):
 def test_replicates_the_standard_errors_of_palhares(portfolios):
     ratio = palhares_table1(portfolios).eval("se / se_paper")
     assert ratio.between(0.85, 1.45).all(), ratio
+
+
+def test_the_match_does_not_hang_on_the_spread_limit(data):
+    """
+    With defaults booked, for public companies, each mean is within one standard error
+    of the paper for every limit, and also without a limit.
+    """
+    path = data("spread_limits.csv", folder="_output")
+    table = pd.read_csv(path).query("names == 'public' and defaults == 'yes'")
+    assert len(table) == 6
+    assert (table["largest_gap_in_se"] < 1).all(), table
+
+
+def test_booking_defaults_brings_us_closer_without_a_limit(data):
+    path = data("spread_limits.csv", folder="_output")
+    table = pd.read_csv(path, keep_default_na=False).query("limit == 'none'")
+    gap = table.pivot(index="names", columns="defaults", values="mean_gap")
+    assert (gap["yes"] < 0.8 * gap["no"]).all(), table
 
 
 def test_short_tenors_earn_more_and_risky_names_earn_more(portfolios):
@@ -147,18 +165,44 @@ def test_the_six_percent_rule_is_needed(data, posted):
 # ---- common sense ------------------------------------------------------------------------------
 
 
-def test_nobody_loses_more_than_the_loss_given_default(contracts):
-    assert contracts["y"].min() > -0.6
+@pytest.fixture(scope="module")
+def flagged(data):
+    """Contract returns with their quintile and a mark for a default."""
+    return pd.read_parquet(data("markit_cds_contract_returns.parquet"))
+
+
+def test_nobody_loses_more_than_the_loss_given_default(flagged):
+    defaults = flagged[flagged["default"]]
+    assert flagged.loc[~flagged["default"], "monthly_return"].min() > -0.6
+    assert defaults["monthly_return"].between(-1, 0.06).all()
+
+
+@pytest.mark.parametrize(
+    "ticker,month,loss",
+    [("LEH", "2008-09", 0.91375), ("GM", "2009-06", 0.875), ("AMR", "2011-11", 0.765)],
+)
+def test_known_defaults_are_booked(flagged, ticker, month, loss):
+    rows = flagged[(flagged["ticker"] == ticker) & flagged["default"]]
+    assert len(rows) >= 3
+    assert (rows["monthly_return"] + loss).abs().max() < 1e-9
+    assert (pd.Timestamp(month) - rows["Month"]).dt.days.between(0, 31).all()
+
+
+def test_defaults_come_in_bad_years(flagged):
+    """More names default in 2009 than in any other year. Few are in a portfolio."""
+    five = flagged[flagged["default"] & (flagged["tenor"] == "5Y")]
+    assert 50 < len(five) < 120
+    assert five["Month"].dt.year.mode()[0] == 2009
+    assert five["credit_quantile"].notna().sum() < 10
 
 
 @pytest.mark.parametrize("tenor,years", [("3Y", 3), ("5Y", 5), ("7Y", 7), ("10Y", 10)])
-def test_members_of_a_portfolio_never_gain_too_much(data, tenor, years):
+def test_members_of_a_portfolio_never_gain_too_much(flagged, tenor, years):
     """
     Members start with a 5Y spread of at most 10%. If a 10% spread goes away, the gain is
     at most 10% for each year. More means that a bad quote came through.
     """
-    contracts = pd.read_parquet(data("markit_cds_contract_returns.parquet"))
-    members = contracts[contracts["tenor"] == tenor].dropna(subset=["credit_quantile"])
+    members = flagged[flagged["tenor"] == tenor].dropna(subset=["credit_quantile"])
     assert members["monthly_return"].max() < 0.10 * years
 
 

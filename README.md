@@ -48,7 +48,7 @@ has revised its data.
 
 - **Returns are already in excess of the riskless rate.** A CDS needs no funding, so do not subtract the rate again.
 - **`ds` is the first day of the month in which the return is earned.**
-- **Losses at default are not included,** so average returns of risky names are a little too high.
+- **Losses at default are included from 2005,** when the auctions that settle these contracts begin.
 - **Portfolios are scaled to equal volatility within a quintile** with a number from the full sample, which is not known in real time.
 - **Names with a 5-year spread above 10% are not in the portfolios.** They are in the contract file, where their returns are not reliable.
 - **Do not use the He, Kelly, and Manela file as a benchmark for performance.** To match their returns, some losses have to be left out ([why](docs_src/replication_notes.md#comparison-with-he-kelly-and-manela-2017)).
@@ -57,14 +57,14 @@ has revised its data.
 ## Method
 
 1. Take the par spreads of US names on senior unsecured debt with at least 3 contributors.
-2. Compute the seller's return over the month: the premium earned, less the change in the spread times the risky duration.
+2. Compute the seller's return over the month: the premium earned, less the change in the spread times the risky duration. If the company defaults, the return is minus the loss given default.
 3. Sort names each month on their 5-year spread at the end of the month before, and average the returns of each group.
 
 The method is that of Palhares (2014). The [replication notes](docs_src/replication_notes.md#where-we-deviate-and-why) list where we deviate, and why.
 
 ## Data sources
 
-- **WRDS Markit CDS:** par spreads
+- **WRDS Markit CDS:** par spreads, and the auction prices of defaulted bonds
 - **Federal Reserve and FRED:** Treasury yields, for discounting
 
 ## References

@@ -11,17 +11,21 @@ the end of month t-1 and valued at the end of month t (Palhares, equations 1 and
   month, interpolated between two tenors
 - RD1: the risky duration at the end of month t, for the same maturity and spread
 
-The risky duration falls when the spread rises, so the loss cannot pass the loss given
-default. He, Kelly, and Manela (2017) use the duration of the day before, daily returns
+The risky duration falls when the spread rises, so this loss cannot pass the loss given
+default. If the company defaults, the return is minus the loss given default, from the
+auction that settled the contracts (Palhares, section 2.3).
+
+He, Kelly, and Manela (2017) use the duration of the day before, daily returns
 and no change of maturity: see replicate_hkm.py.
 
 Steps:
 1. One quote per ticker, tenor and date; quotes that do not fit their curve are dropped
 2. The last quote of each month
 3. One-month holding returns by contract
-4. Credit quintiles from the last 5Y quote of the previous month
-5. Portfolio return = equal-weight mean of the returns of the members
-6. Each portfolio scaled to the volatility of the 5Y portfolio of its quintile
+4. Losses at default
+5. Credit quintiles from the last 5Y quote of the previous month
+6. Portfolio return = equal-weight mean of the returns of the members
+7. Each portfolio scaled to the volatility of the 5Y portfolio of its quintile
 """
 
 import sys
@@ -54,6 +58,7 @@ LOSS_GIVEN_DEFAULT = 0.6
 FORMATION_WINDOW_DAYS = 7  # the opening quote is at most this far from month-end
 MAX_FORMATION_SPREAD = 0.10  # names above this 5Y spread are not put in a portfolio
 MAX_CURVE_RATIO = 3  # a 3Y, 7Y or 10Y spread within this factor of the 5Y spread
+MAX_SILENT_DAYS = 90  # a default counts if the name was quoted this shortly before it
 MAX_CURVE_AGE_DAYS = 7  # Treasury curves are carried forward over holidays only
 
 
@@ -179,8 +184,7 @@ def calc_monthly_contract_returns(month_ends, raw_rates, short_rates):
 
     The position opens at the last quote of month t-1 and is valued at the last quote of
     month t. When the quotes stop inside month t, that is the last quote before they
-    stop: a default itself is not booked. A contract with no quote in month t has no
-    return.
+    stop. A contract with no quote in month t has no return. book_defaults comes next.
     """
     opening = month_ends.filter(pl.col("opens")).select(
         "ticker",
@@ -251,18 +255,92 @@ def calc_monthly_contract_returns(month_ends, raw_rates, short_rates):
     )
 
 
-def assign_credit_quintiles(month_ends):
+def find_defaults(cds_spreads, credit_events):
+    """
+    Tickers that defaulted while they were quoted: ticker, default date, loss.
+
+    The loss is 1 less the auction price of the senior debt. A restructuring is not a
+    credit event under the no-restructuring clause.
+    """
+    events = (
+        pl.DataFrame(credit_events)
+        .filter(
+            (pl.col("crdauc_tier") == "SNR")
+            & pl.col("event_type").is_in(["BANKRUPTCY", "FAILURE TO PAY"])
+            & pl.col("auctionprice").is_not_null()
+        )
+        .group_by("redcode", "defaultdate")
+        .agg((1 - pl.col("auctionprice").mean() / 100).alias("loss"))
+    )
+    silent = pl.col("defaultdate") - pl.col("date")
+    return (
+        cds_spreads.lazy()
+        .filter(
+            (pl.col("tenor") == "5Y")
+            & (pl.col("tier") == "SNRFOR")
+            & (pl.col("parspread") > 0)
+            & pl.col("redcode").is_in(events["redcode"].unique().to_list())
+        )
+        .select("ticker", "redcode", "date")
+        .unique()
+        .collect()
+        .join(events, on="redcode")
+        .filter(silent.is_between(pl.duration(days=0), pl.duration(days=MAX_SILENT_DAYS)))
+        .group_by("ticker", "defaultdate")
+        .agg(pl.col("loss").mean())
+        .sort("ticker", "defaultdate")
+    )
+
+
+def book_defaults(contract_returns, month_ends, defaults):
+    """
+    Set the return of the last position before a default to minus the loss.
+
+    The last position is the one from the last month-end quote before the default. It
+    replaces the return to the last quote, if there is one. Quotes can go on for some
+    days after the default; the position that they would open is dropped.
+    """
+    default_month = pl.col("defaultdate").dt.truncate("1mo")
+    last_positions = (
+        month_ends.filter(pl.col("opens") & pl.col("tenor").is_in(list(TENOR_YEARS)))
+        .select("ticker", "tenor", pl.col("Month").dt.offset_by("1mo"))
+        .join(defaults, on="ticker")
+        .filter(
+            (pl.col("Month") <= default_month)
+            & (pl.col("Month") >= default_month.dt.offset_by("-3mo"))
+        )
+        .sort("Month")
+        .group_by("ticker", "tenor", "defaultdate")
+        .last()
+        .select("ticker", "tenor", "Month", (-pl.col("loss")).alias("monthly_return"))
+        .with_columns(pl.lit(True).alias("default"))
+    )
+    after = defaults.select("ticker", default_month.dt.offset_by("1mo").alias("Month"))
+    key = ["ticker", "tenor", "Month"]
+    return pl.concat(
+        [
+            contract_returns.join(last_positions, on=key, how="anti")
+            .join(after, on=["ticker", "Month"], how="anti")
+            .with_columns(pl.lit(False).alias("default")),
+            last_positions.select([*contract_returns.columns, "default"]).with_columns(
+                pl.col("Month").cast(contract_returns["Month"].dtype)
+            ),
+        ]
+    ).sort(key)
+
+
+def assign_credit_quintiles(month_ends, max_spread=MAX_FORMATION_SPREAD):
     """
     Credit quintile of each ticker in each month (1 = safest, 5 = riskiest).
 
     The sort for month t uses the last 5Y quote of month t-1, so it is known before
     the return begins. That quote must be able to open a position and be at most
-    MAX_FORMATION_SPREAD.
+    `max_spread`.
     """
     formation = month_ends.filter(
         (pl.col("tenor") == "5Y")
         & pl.col("opens")
-        & (pl.col("parspread") <= MAX_FORMATION_SPREAD)
+        & (pl.col("parspread") <= max_spread)
     ).with_columns(pl.col("Month").dt.offset_by("1mo"))
 
     cuts = formation.group_by("Month").agg(
@@ -316,6 +394,7 @@ def run_cds_calculation(
     raw_rates,
     short_rates,
     cds_spreads,
+    credit_events,
     start_date=START_DATE,
     end_date=END_DATE,
 ):
@@ -330,13 +409,18 @@ def run_cds_calculation(
     print(f">> {len(quotes) - len(clean):,} dropped: they do not fit their curve")
 
     month_ends = get_month_end_quotes(clean)
+    defaults = find_defaults(cds_spreads, credit_events)
+    marked = calc_monthly_contract_returns(month_ends, raw_rates, short_rates)
     contract_returns = (
-        calc_monthly_contract_returns(month_ends, raw_rates, short_rates)
+        book_defaults(marked, month_ends, defaults)
         .join(assign_credit_quintiles(month_ends), on=["ticker", "Month"], how="left")
-        .select(["ticker", "tenor", "Month", "credit_quantile", "monthly_return"])
+        .select(
+            ["ticker", "tenor", "Month", "credit_quantile", "monthly_return", "default"]
+        )
         .sort(["ticker", "tenor", "Month"])
     )
-    print(f">> {len(contract_returns):,} monthly contract returns")
+    booked = contract_returns.filter(pl.col("default"))["ticker"].n_unique()
+    print(f">> {len(contract_returns):,} monthly contract returns, {booked} defaults")
 
     portfolio_returns = scale_to_5y_volatility(
         calculate_portfolio_returns(contract_returns)
@@ -361,6 +445,7 @@ def main():
         raw_rates=pull_fed_yield_curve.load_fed_yield_curve(data_dir=DATA_DIR),
         short_rates=pull_fred.load_fred(data_dir=DATA_DIR),
         cds_spreads=pl.scan_parquet(DATA_DIR / "markit_cds.parquet"),
+        credit_events=pull_markit_cds.load_credit_events(data_dir=DATA_DIR),
     )
     contract_returns.write_parquet(DATA_DIR / "markit_cds_contract_returns.parquet")
     portfolio_returns.write_parquet(DATA_DIR / "markit_cds_returns.parquet")

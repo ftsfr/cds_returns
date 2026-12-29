@@ -125,6 +125,34 @@ def test_quotes_stop_at_the_bankruptcy(five, ticker, filing):
     assert abs((pd.Timestamp(last) - pd.Timestamp(filing)).days) <= 30
 
 
+@pytest.mark.parametrize(
+    "redcode,date,price",
+    [
+        ("576D98", "2008-09-15", 8.625),  # Lehman Brothers
+        ("9CCC54", "2008-09-27", 57.0),  # Washington Mutual
+        ("3A7486", "2009-06-01", 12.5),  # General Motors
+        ("0A18DB", "2011-11-29", 23.5),  # American Airlines
+        ("29EBA7", "2012-01-19", 23.875),  # Eastman Kodak
+    ],
+)
+def test_auction_prices_are_the_public_results(data, redcode, date, price):
+    """Creditex publishes the final price of each auction."""
+    events = pd.read_parquet(data("markit_credit_events.parquet"))
+    event = events[(events["redcode"] == redcode) & (events["defaultdate"] == date)]
+    assert event["auctionprice"].iloc[0] == pytest.approx(price)
+
+
+def test_auctions_look_like_auctions(data):
+    events = pd.read_parquet(data("markit_credit_events.parquet"))
+    held = events.dropna(subset=["auctionprice", "auctiondate"])
+    # A price per 100 of face value; a little above 100 is possible
+    assert held["auctionprice"].between(0, 110).all()
+    wait = (held["auctiondate"] - held["defaultdate"]).dt.days
+    assert wait.min() > 0 and wait.median() < 45
+    # Senior creditors get back about 30% on average, less than the usual 40%
+    assert 20 < held.loc[held["crdauc_tier"] == "SNR", "auctionprice"].median() < 50
+
+
 def test_spreads_of_known_names_in_known_episodes(five):
     assert spread(five, "GM", "2009-05-22") > 1  # days before it filed
     assert spread(five, "F", "2008-11-20") > 0.2  # asking Congress for a rescue
