@@ -3,9 +3,12 @@ Compare our returns with the published numbers. Writes four tables to _output:
 
 - palhares_table1.csv: mean and standard error of the 20 portfolios, Palhares (2014)
 - palhares_long_short.csv: the 3Y minus the 10Y portfolio of each quintile, his main result
-- hkm_posted_comparison.csv: our replication of the 20 portfolios of He, Kelly, and
-  Manela (2017, HKM) next to the series they post, with and without the 6% rule
+- hkm_posted_comparison.csv: the 20 portfolios of He, Kelly, and Manela (2017, HKM) next to
+  the series they post
 - hkm_tables_4_and_5.csv: the CDS column of tables 4 and 5 of HKM
+
+Each has our main series (`ftsfr_*`) and the replication, which gets closer to the paper with
+choices that we do not think are right. See "Where we deviate, and why" in the notes.
 """
 
 import sys
@@ -187,20 +190,29 @@ def main():
     pd.options.display.width = 200
 
     palhares = load_wide(DATA_DIR / "ftsfr_cds_portfolio_returns.parquet")
-    table1 = palhares_table1(palhares)
+    palhares_replication = load_wide(DATA_DIR / "cds_palhares_replication.parquet")
+    table1 = palhares_table1(palhares).join(
+        palhares_table1(palhares_replication)[["mean", "se"]].add_suffix("_replication")
+    )
     table1.round(2).to_csv(OUTPUT_DIR / "palhares_table1.csv")
     print(table1.round(1))
-    long_short = palhares_long_short(palhares)
+    long_short = palhares_long_short(palhares).join(
+        palhares_long_short(palhares_replication)[["mean", "gap_in_se"]].add_suffix(
+            "_replication"
+        )
+    )
     long_short.round(2).to_csv(OUTPUT_DIR / "palhares_long_short.csv")
     print(long_short.round(1))
 
-    replication = load_wide(DATA_DIR / "ftsfr_cds_hkm_portfolio_returns.parquet")
+    ours = load_wide(DATA_DIR / "ftsfr_cds_hkm_portfolio_returns.parquet")
+    replication = load_wide(DATA_DIR / "cds_hkm_replication.parquet")
     all_quotes = pd.read_parquet(DATA_DIR / "hkm_portfolios_all_quotes.parquet")
     posted = load_posted()
-    comparison = compare_with_posted(replication, posted).join(
-        compare_with_posted(all_quotes, posted)[
-            ["correlation", "mean", "volatility", "oct_2008"]
-        ].add_suffix("_all_quotes")
+    columns = ["correlation", "mean", "volatility", "oct_2008"]
+    comparison = (
+        compare_with_posted(ours, posted)
+        .join(compare_with_posted(replication, posted)[columns].add_suffix("_replication"))
+        .join(compare_with_posted(all_quotes, posted)[columns].add_suffix("_all_quotes"))
     )
     comparison.round(3).to_csv(OUTPUT_DIR / "hkm_posted_comparison.csv")
     print(comparison.round(2))
@@ -213,7 +225,8 @@ def main():
             "posted data": hkm_tables(posted, factors),
             "replication": hkm_tables(replication.loc[inside], factors),
             "replication, all quotes": hkm_tables(all_quotes.loc[inside], factors),
-            "Palhares method": hkm_tables(palhares.loc[inside[1:]], factors),
+            "ours": hkm_tables(ours.loc[inside], factors),
+            "ours, sort of Palhares": hkm_tables(palhares.loc[inside[1:]], factors),
         }
     )
     tables.round(3).to_csv(OUTPUT_DIR / "hkm_tables_4_and_5.csv")

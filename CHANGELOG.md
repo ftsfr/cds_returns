@@ -1,5 +1,14 @@
 # Changelog
 
+## December 29, 2026
+
+The main files now use the method that we think is the most correct, and no choice that only gets us closer to a paper.
+
+- **Returns are those of the contract that is traded.** It has a fixed coupon, and the difference to the spread is paid upfront. Before, the formula of Palhares had no upfront payment. It gives almost the same for spreads to 10%, and impossible gains of up to 437% in a month for distressed names.
+- **No name is left out.** The limit of 10% on the spread is gone. The 5Y return of the riskiest quintile from April 2002 to February 2013 goes from 533 to 591 basis points a year (paper: 546), and the average gap to Table 1 of Palhares from 15 to 27.
+- **`ftsfr_cds_hkm_portfolio_returns.parquet` has all losses.** It has the sort of He, Kelly, and Manela with our returns. Before, it left out quotes above 6%, with their losses. The mean correlation with the posted returns stays at 0.89. The volatility of the riskiest portfolio goes from 0.8 to 1.7 times the posted one.
+- **New files:** `cds_palhares_replication.parquet` and `cds_hkm_replication.parquet` have the earlier versions, for comparisons with the papers.
+
 ## December 28, 2026
 
 New method for both files, and a third file.

@@ -58,7 +58,8 @@ date_col = "ds"
 docs = """
 ## CDS Portfolio Returns
 
-Monthly excess returns to selling US single-name CDS protection, as in Palhares (2014).
+Monthly excess returns to selling US single-name CDS protection. The sort is that of Palhares (2014).
+The returns are those of the contract that is traded, with an upfront payment.
 
 ### Columns
 
@@ -74,7 +75,7 @@ Monthly excess returns to selling US single-name CDS protection, as in Palhares 
 - Credit quintiles from the last 5Y spread of the previous month: Q1 (safest) to Q5 (riskiest)
 - Equal-weight mean of the monthly returns of the members
 - Scaled to the volatility of the 5Y portfolio of the quintile, computed from the full sample
-- Names with a 5Y spread above 10% at the sort are left out
+- No name is left out for its spread
 
 ### Limits
 
@@ -85,14 +86,12 @@ Monthly excess returns to selling US single-name CDS protection, as in Palhares 
 ### Return Formula
 
 $$
-r = S_0/12 - (S_1 - S_0) × RD_1
+r = C/12 + U_0 (1 + r^f/12) - U_1, U = (S - C) × RD
 $$
 
-- S0: the spread at the end of the month before
-- S1: the spread at the end of the month, for the maturity that is left
-- RD1: the risky duration at the end of the month
-- First term: the premium of one month. Second term: the seller's loss when the spread rises
-- From Palhares (2014), equations 1 and 2
+- C: the coupon of the contract, 5% for spreads above 3%. For the others 1% since April 2009, and before that the spread itself
+- U0, U1: the upfront payment to the seller at the end of the month before, and the one to leave the contract at the end of the month
+- S, RD: the spread and the risky duration at the same dates, for U1 with the maturity that is left
 
 ### Data Source
 
@@ -147,19 +146,16 @@ Monthly excess returns to selling US single-name CDS protection, by contract.
 ### Return Calculation
 
 $$
-r = S_0/12 - (S_1 - S_0) × RD_1
+r = C/12 + U_0 (1 + r^f/12) - U_1, U = (S - C) × RD
 $$
 
-- S0: the spread at the end of the month before
-- S1: the spread at the end of the month, for the maturity that is left
-- RD1: the risky duration at the end of the month
-- First term: the premium of one month. Second term: the seller's loss when the spread rises
-- From Palhares (2014), equations 1 and 2
-- If the company defaults, the return is minus the loss given default, from the auction price
-  (from 2005)
+- C: the coupon of the contract, 5% for spreads above 3%. For the others 1% since April 2009, and before that the spread itself
+- U0, U1: the upfront payment to the seller at the end of the month before, and the one to leave the contract at the end of the month
+- S, RD: the spread and the risky duration at the same dates, for U1 with the maturity that is left
+- If the company defaults, the seller keeps the upfront payment and pays the loss given default,
+  from the auction price (from 2005)
 - If the quotes stop for another reason, the return ends with the last quote
-- Returns of names with spreads above 10% are not reliable: the par spread is then a convention,
-  and trades have a large upfront payment
+- Above a spread of 30% the upfront payment depends a lot on the assumed recovery of 40%
 
 ### Data Source
 
@@ -168,7 +164,7 @@ WRDS Markit CDS data (US names, USD contracts, XR restructuring clause, Composit
 
 [dataframes.ftsfr_cds_hkm_portfolio_returns]
 name = "ftsfr_cds_hkm_portfolio_returns"
-description = "Replication of the 20 CDS portfolios of He, Kelly, and Manela (2017)"
+description = "Monthly excess returns to selling 5-year CDS protection: 20 portfolios by spread, as in He, Kelly, and Manela (2017)"
 sources = [
     "Markit CDS",
 ]
@@ -199,14 +195,11 @@ pull_method = "Pulled from WRDS Markit CDS database"
 path = "./_data/ftsfr_cds_hkm_portfolio_returns.parquet"
 date_col = "ds"
 docs = """
-## Replication of the CDS portfolios of He, Kelly, and Manela (2017)
+## CDS Portfolios by Spread
 
-Monthly excess returns to selling 5-year CDS protection: 20 portfolios sorted on the spread, from
-CDS_01 (safest) to CDS_20 (riskiest).
-
-**For comparisons with the paper only.** The returns that the authors post lack some losses. To come
-close to them, quotes above 6% are thrown out on the day they appear. This rule is our inference. The loss on the day a name passes 6% is then lost, so the
-riskiest portfolios look too good. For other uses, take `ftsfr_cds_portfolio_returns`.
+Monthly excess returns to selling 5-year CDS protection. The 20 portfolios are those of He, Kelly, and Manela
+(2017): US names sorted on the spread, from CDS_01 (safest) to CDS_20 (riskiest). The returns are ours, the same as
+in `ftsfr_cds_contract_returns`, with all names and all losses.
 
 ### Columns
 
@@ -216,18 +209,118 @@ riskiest portfolios look too good. For other uses, take `ftsfr_cds_portfolio_ret
 | ds | First day of the month in which the return is earned |
 | y | Monthly excess return (decimal) |
 
-### Return Formula
+### Comparison with the Paper
 
-$$
-r_t = S_{t-1}/250 - ΔS_t × RD_{t-1}
-$$
+The mean correlation with the 20 series that the authors post is 0.89. Theirs are calmer from portfolio 7 on, as if some losses
+were left out. The paper does not mention a filter, and we do not use one.
+`cds_hkm_replication` gets closer to their volatility with a rule that we think is wrong.
 
-The daily return, compounded within the month. The paper prints a plus sign, which does not agree
-with its own text or with the posted returns.
+### Portfolio Construction
 
-### Data Source
+- Sorted on the last 5Y spread of the previous month, equal-weight mean of the members, not scaled
+- In 2001 a portfolio can have only one member
+"""
 
-WRDS Markit CDS data (names with a link to CRSP, XR restructuring clause, CompositeDepth5Y >= 3)
+[dataframes.cds_palhares_replication]
+name = "cds_palhares_replication"
+description = "Closest replication of the 20 CDS portfolios of Palhares (2014), for comparisons only"
+sources = [
+    "Markit CDS",
+]
+providers = [
+    "WRDS",
+]
+contact_required = [
+    "no",
+]
+pre_approved = [
+    "No",
+]
+provider_links = [
+    "https://wrds-www.wharton.upenn.edu/",
+]
+tags = [
+    "CDS",
+    "credit",
+    "returns",
+    "replication",
+]
+access_types = [
+    "WRDS Subscription",
+]
+license = "WRDS"
+restrictions = "No"
+pull_method = "Pulled from WRDS Markit CDS database"
+path = "./_data/cds_palhares_replication.parquet"
+date_col = "ds"
+docs = """
+## Replication of Palhares (2014)
+
+**For comparisons with the paper only.** For other uses, take `ftsfr_cds_portfolio_returns`.
+
+The same 20 portfolios with two choices that bring us closer to his Table 1 (an average gap of 15 basis points a year, not 27):
+
+- His formula, r = S0/12 - (S1 - S0) × RD1, which has no upfront payment. For distressed names its returns are impossible
+- Names with a 5Y spread above 10% at the sort are left out. The paper does not mention a limit. This one fits his table best
+
+### Columns
+
+| Column | Description |
+|--------|-------------|
+| unique_id | Portfolio identifier (e.g., 5Y_Q1 = 5-year tenor, quintile 1) |
+| ds | First day of the month in which the return is earned |
+| y | Monthly excess return (decimal), scaled to the 5Y volatility of the quintile |
+"""
+
+[dataframes.cds_hkm_replication]
+name = "cds_hkm_replication"
+description = "Closest replication of the 20 CDS portfolios of He, Kelly, and Manela (2017), for comparisons only"
+sources = [
+    "Markit CDS",
+]
+providers = [
+    "WRDS",
+]
+contact_required = [
+    "no",
+]
+pre_approved = [
+    "No",
+]
+provider_links = [
+    "https://wrds-www.wharton.upenn.edu/",
+]
+tags = [
+    "CDS",
+    "credit",
+    "returns",
+    "replication",
+]
+access_types = [
+    "WRDS Subscription",
+]
+license = "WRDS"
+restrictions = "No"
+pull_method = "Pulled from WRDS Markit CDS database"
+path = "./_data/cds_hkm_replication.parquet"
+date_col = "ds"
+docs = """
+## Replication of He, Kelly, and Manela (2017)
+
+**For comparisons with the paper only.** For other uses, take `ftsfr_cds_hkm_portfolio_returns`.
+
+The authors' formula is compounded daily, r = S(t-1)/250 - (S(t) - S(t-1)) × RD(t-1). The paper prints a plus sign, which does
+not agree with its own text or with the posted returns. Quotes above 6% are thrown out on the day they
+appear, and the loss of that day with them, so the riskiest portfolios look too good. This rule is our inference from the
+posted returns, and other rules fit about as well.
+
+### Columns
+
+| Column | Description |
+|--------|-------------|
+| unique_id | Portfolio identifier, CDS_01 to CDS_20 |
+| ds | First day of the month in which the return is earned |
+| y | Monthly excess return (decimal) |
 """
 
 [charts.cds_returns_replication]
@@ -247,7 +340,7 @@ publications = [
 docs = """
 ## CDS Portfolio Returns
 
-Monthly excess returns to selling US single-name CDS protection, as in Palhares (2014).
+Monthly excess returns to selling US single-name CDS protection. The sort is that of Palhares (2014).
 
 ### Portfolio Structure
 
@@ -255,7 +348,7 @@ Monthly excess returns to selling US single-name CDS protection, as in Palhares 
 
 ### Return Formula
 
-Monthly return = spread / 12 - spread change x risky duration
+Monthly return = coupon / 12 + upfront payment received - upfront payment to leave the contract
 """
 
 [charts.cds_cumulative_returns]

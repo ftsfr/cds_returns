@@ -6,16 +6,20 @@ import polars as pl
 import pytest
 from calc_cds_returns import (
     LOSS_GIVEN_DEFAULT,
+    PALHARES_MAX_SPREAD,
     QUOTED_YEARS,
     TENOR_YEARS,
     assign_credit_quintiles,
     book_defaults,
     calc_discount_factors,
     calc_monthly_contract_returns,
+    calc_openings,
     calc_risky_duration,
+    calculate_spread_portfolios,
     drop_broken_curves,
     find_defaults,
     get_month_end_quotes,
+    palhares_replication,
     run_cds_calculation,
     select_quotes,
 )
@@ -71,17 +75,20 @@ def market():
 
 
 def contract_returns(quotes, rates=None):
-    return calc_monthly_contract_returns(
-        get_month_end_quotes(quotes), *(rates or make_rates())
-    )
+    month_ends = get_month_end_quotes(quotes)
+    rates = rates or make_rates()
+    openings = calc_openings(month_ends, *rates)
+    return calc_monthly_contract_returns(month_ends, openings, *rates)
 
 
-def one_return(quotes, tenor="5Y", month=MARCH, ticker="A", rates=None):
+def one_return(
+    quotes, tenor="5Y", month=MARCH, ticker="A", rates=None, value="monthly_return"
+):
     row = contract_returns(quotes, rates).filter(
         (pl.col("ticker") == ticker) & (pl.col("tenor") == tenor) & (pl.col("Month") == month)
     )
     assert len(row) == 1
-    return row["monthly_return"][0]
+    return row[value][0]
 
 
 def make_events(*events):
@@ -95,11 +102,16 @@ def make_events(*events):
 NO_EVENTS = make_events(("NOBODY", "2020-03-01", 40.0, "BANKRUPTCY", "SNR"))
 
 
-def run(quotes, rates=None, events=NO_EVENTS):
+def run_all(quotes, rates=None, events=NO_EVENTS):
+    """Contract returns, portfolio returns and month-end quotes."""
     zero_yields, bills = rates or make_rates(2.0)
     return run_cds_calculation(
         zero_yields, bills, quotes, events, start_date=DATES[0], end_date=DATES[-1]
     )
+
+
+def run(quotes, rates=None, events=NO_EVENTS):
+    return run_all(quotes, rates, events)[:2]
 
 
 def step(before, after, month=MARCH):
@@ -112,7 +124,81 @@ def step(before, after, month=MARCH):
 
 @pytest.mark.parametrize("tenor", TENOR_YEARS)
 def test_flat_curve_that_does_not_move_earns_one_month_of_premium(tenor):
-    assert one_return(make_quotes({"A": 0.012}), tenor) == pytest.approx(0.001)
+    quotes = make_quotes({"A": 0.012})
+    assert one_return(quotes, tenor, value="par_return") == pytest.approx(0.001)
+    # The traded contract gets the difference to its coupon upfront, so a little less
+    assert one_return(quotes, tenor) == pytest.approx(0.001, rel=0.05)
+
+
+def survival_after(spread, quarters):
+    return (1 + spread / (4 * LOSS_GIVEN_DEFAULT)) ** -np.arange(1.0, quarters + 1)
+
+
+@pytest.mark.parametrize("before,after,coupon", [(0.02, 0.01, 0.01), (0.20, 0.35, 0.05)])
+@pytest.mark.parametrize("tenor,years", TENOR_YEARS.items())
+def test_traded_contract_is_coupon_and_upfront_payments(before, after, coupon, tenor, years):
+    """Closed form with zero rates: coupon + upfront received - upfront paid to leave."""
+    r = one_return(make_quotes({"A": step(before, after)}), tenor)
+    received = (before - coupon) * survival_after(before, 4 * years).sum() / 4
+    left = survival_after(after, 4 * years)
+    paid = (after - coupon) * (left.sum() / 4 - left[-1] / 12)
+    assert r == pytest.approx(coupon / 12 + received - paid)
+
+
+def test_interest_is_earned_on_the_upfront_payment():
+    """One month at a bill rate of 6% a year."""
+    rates = make_rates(6.0)
+    discount = calc_discount_factors(*rates, DATES[:1]).to_numpy()
+    upfront = 0.15 * calc_risky_duration([0.20], discount, 5)[0]
+    openings = calc_openings(get_month_end_quotes(make_quotes({"A": 0.20})), *rates)
+    march = openings.filter((pl.col("tenor") == "5Y") & (pl.col("Month") == MARCH))
+    assert march["upfront"][0] == pytest.approx(upfront * 1.005)
+
+
+@pytest.mark.parametrize("spread", [0.005, 0.02, 0.08, 0.20, 0.50, 1.0, 2.0])
+@pytest.mark.parametrize("value", ["monthly_return", "par_return"])
+@pytest.mark.parametrize("rate", [0.0, 4.0])
+def test_a_fair_contract_earns_nothing_on_average(spread, value, rate):
+    """
+    If defaults come as often as the spread says, a seller gains nothing on average:
+    a small gain in most months and a large loss with a small probability.
+    """
+    quotes = make_quotes({"A": spread})
+    rates = make_rates(rate)
+    survives = one_return(quotes, value=value, rates=rates)
+    openings = calc_openings(get_month_end_quotes(quotes), *rates).filter(
+        (pl.col("tenor") == "5Y") & (pl.col("Month") == MARCH)
+    )
+    upfront = openings["upfront"][0] if value == "monthly_return" else 0.0
+    default = (1 + spread / (4 * LOSS_GIVEN_DEFAULT)) ** (-4 / 12)
+    default = 1 - default  # the probability of a default within a month
+    average = (1 - default) * survives + default * (upfront - LOSS_GIVEN_DEFAULT)
+    # Payments are quarterly in the duration, so this is not exact for very wide spreads
+    assert abs(average) < 0.02 * default * LOSS_GIVEN_DEFAULT + spread**2 / 80
+
+
+def test_safe_names_had_no_upfront_payment_before_april_2009():
+    dates = pd.bdate_range("2008-01-01", "2008-04-30")
+    month = pd.Timestamp("2008-03-01")
+    move = np.where(dates < month, 0.0, 0.01)
+    quotes = make_quotes({"SAFE": 0.02 + move, "RISKY": 0.08 + move}, dates=dates)
+    rates = make_rates(3.0, dates)
+    for ticker, same in [("SAFE", True), ("RISKY", False)]:
+        traded, par = [
+            one_return(quotes, month=month, ticker=ticker, rates=rates, value=v)
+            for v in ("monthly_return", "par_return")
+        ]
+        assert (traded == pytest.approx(par, abs=1e-12)) == same
+
+
+def test_nobody_gains_more_than_the_upfront_payment_and_the_premium():
+    """
+    A spread that falls from 200% to 1%. Without an upfront payment the gain would be
+    almost ten times the most that a seller can lose, and nobody sells such a contract.
+    """
+    quotes = make_quotes({"A": step(2.0, 0.01)})
+    assert one_return(quotes, value="par_return") > 5
+    assert 0.4 < one_return(quotes) < 0.6 + 0.05 * 5
 
 
 @pytest.mark.parametrize("tenor,years", TENOR_YEARS.items())
@@ -171,15 +257,18 @@ def test_quotes_that_stop_inside_the_month_book_the_loss_so_far():
 # ---- defaults -----------------------------------------------------------------------
 
 
-def default_returns(path, events):
-    """5Y returns of ticker A by month, after the defaults are booked."""
+def default_returns(path, events, value="monthly_return"):
+    """
+    5Y returns of ticker A by month, after the defaults are booked. The coupon of a name at
+    5% is 5%, so nothing is paid upfront and the return at default is minus the loss.
+    """
     quotes = make_quotes({"A": path, "B": 0.01})
-    marked = contract_returns(quotes)
+    openings = calc_openings(get_month_end_quotes(quotes), *make_rates())
     booked = book_defaults(
-        marked, get_month_end_quotes(quotes), find_defaults(quotes, events)
+        contract_returns(quotes), openings, find_defaults(quotes, events)
     )
     a = booked.filter((pl.col("ticker") == "A") & (pl.col("tenor") == "5Y"))
-    return dict(zip(a["Month"].dt.month(), a["monthly_return"]))
+    return dict(zip(a["Month"].dt.month(), a[value]))
 
 
 def quoted_until(date, spread=0.05):
@@ -195,6 +284,16 @@ def test_default_costs_one_less_the_auction_price():
     assert returns[3] == pytest.approx(-0.8)
     assert returns[2] == pytest.approx(0.05 / 12)
     assert 4 not in returns
+
+
+def test_the_upfront_payment_is_kept_at_a_default():
+    """At a spread of 50% the seller has 40% before the default, and the loss is 80%."""
+    path = quoted_until("2020-03-10", spread=0.50)
+    events = bankruptcy("2020-03-11")
+    upfront = 0.45 * survival_after(0.50, 20).sum() / 4
+    assert upfront > 0.4
+    assert default_returns(path, events)[3] == pytest.approx(upfront - 0.8)
+    assert default_returns(path, events, "par_return")[3] == pytest.approx(-0.8)
 
 
 def test_default_after_the_last_quote_is_booked_on_the_last_position():
@@ -343,7 +442,7 @@ def test_order_duplicates_and_other_debt_do_not_matter(market):
 # ---- the sort and the portfolios ---------------------------------------------------
 
 
-def test_distressed_foreign_and_stale_names_are_not_sorted(market):
+def test_foreign_and_stale_names_are_not_sorted_but_distressed_names_are(market):
     stale = np.where(DATES < "2020-02-15", 0.01, np.nan)
     stale = np.where(DATES >= "2020-03-01", 0.01, stale)
     extra = make_quotes({"DISTRESSED": 0.11, "STALE": stale})
@@ -351,19 +450,61 @@ def test_distressed_foreign_and_stale_names_are_not_sorted(market):
     contracts, _ = run(pl.concat([market, extra, foreign]))
     march = contracts.filter(pl.col("Month") == MARCH)
     in_portfolio = march.filter(pl.col("credit_quantile").is_not_null())["ticker"].unique()
-    assert set(in_portfolio) == {f"N{i:02d}" for i in range(20)}
-    assert "DISTRESSED" in march["ticker"].to_list()
+    assert set(in_portfolio) == {f"N{i:02d}" for i in range(20)} | {"DISTRESSED"}
+    distressed = march.filter(pl.col("ticker") == "DISTRESSED")
+    assert distressed["credit_quantile"].unique().to_list() == [5]
     assert "FOREIGN" not in contracts["ticker"].to_list()
 
 
 def test_a_name_that_blows_up_after_the_sort_stays_in_its_portfolio(market):
-    """The distress limit looks at the day of the sort only, not at what comes next."""
+    """The sort looks at the end of the month before, not at what comes next."""
     contracts, _ = run(pl.concat([market, make_quotes({"BAD": step(0.05, 2.0)})]))
     bad = contracts.filter(
         (pl.col("ticker") == "BAD") & (pl.col("Month") == MARCH) & (pl.col("tenor") == "5Y")
     )
     assert bad["credit_quantile"][0] == 5
     assert bad["monthly_return"][0] < -0.3
+
+
+def test_only_the_replication_of_palhares_has_a_limit(market):
+    """A name at twice the limit moves the main portfolio, and not the replication."""
+    high = 2 * PALHARES_MAX_SPREAD
+    distressed = make_quotes({"BAD": step(high, 2 * high)})
+    alone, both = run_all(market), run_all(pl.concat([market, distressed]))
+    march = pl.col("Month") == MARCH
+    main = [result[1].filter(march)["5Y_Q5"][0] for result in (alone, both)]
+    assert main[1] < main[0] - 0.02
+    limited = [palhares_replication(result[0], result[2]) for result in (alone, both)]
+    assert limited[0].equals(limited[1])
+
+
+def test_the_replication_of_palhares_uses_his_contract(market):
+    """Above a spread of 5% the traded contract has an upfront payment, and his does not."""
+    steps = {f"N{i}": step(0.07 + 0.002 * i, 0.07 + 0.003 * i) for i in range(1, 11)}
+    returns, _, month_ends = run_all(make_quotes(steps))
+    march = pl.col("Month") == MARCH
+    contracts = returns.filter(march & (pl.col("tenor") == "5Y"))
+    par = contracts["par_return"].mean()
+    assert abs(par - contracts["monthly_return"].mean()) > 1e-4
+    portfolios = palhares_replication(returns, month_ends).filter(march)
+    five_year = [name for name in portfolios.columns if name.startswith("5Y_")]
+    mean = sum(portfolios[name][0] for name in five_year) / len(five_year)
+    assert mean == pytest.approx(par, abs=1e-9)
+
+
+def test_twenty_portfolios_by_spread(market):
+    """The sort of He, Kelly, and Manela, with our returns: 20 names, one in each."""
+    contracts, _, month_ends = run_all(market)
+    portfolios = calculate_spread_portfolios(contracts, month_ends).filter(
+        pl.col("ds") == MARCH
+    )
+    assert portfolios["unique_id"].to_list() == [f"CDS_{i:02d}" for i in range(1, 21)]
+    february = month_ends.filter(
+        (pl.col("Month") == pd.Timestamp("2020-02-01")) & (pl.col("tenor") == "5Y")
+    ).sort("parspread")
+    members = contracts.filter((pl.col("Month") == MARCH) & (pl.col("tenor") == "5Y"))
+    expected = february.select("ticker").join(members, on="ticker", maintain_order="left")
+    np.testing.assert_allclose(portfolios["y"], expected["monthly_return"])
 
 
 def test_quintiles_ignore_quotes_of_the_return_month(market):

@@ -13,6 +13,7 @@ from calc_cds_returns import (
     calc_discount_factors,
     calc_risky_duration,
     drop_broken_curves,
+    get_month_end_quotes,
     select_quotes,
 )
 from compare_to_papers import load_posted
@@ -224,7 +225,8 @@ def test_risky_duration_agrees_with_markit(raw, data):
     Markit publishes the value of the premium leg (`riskypv01`) from 2008.
 
     Ours is a little lower, because Markit's contract runs up to three months longer.
-    Above a 10% spread the two drift apart, one reason for our limit at the sort.
+    Above a 10% spread the two drift apart, because Markit then also lowers the recovery.
+    See test_returns_agree_with_the_durations_of_markit for what that means for returns.
     """
     markit = (
         raw.filter(
@@ -246,6 +248,59 @@ def test_risky_duration_agrees_with_markit(raw, data):
     ratio = ours / markit["riskypv01"].to_numpy()
     assert 0.93 < np.median(ratio) < 1.0
     assert np.mean(np.abs(ratio - 1) < 0.12) > 0.97
+
+
+def test_returns_agree_with_the_durations_of_markit(raw, quotes, data):
+    """
+    The value change of a contract with a 5% coupon, with our durations and with Markit's.
+    Its spread starts between 3% and 30%, where upfront payments are large.
+    """
+    markit = (
+        raw.filter(
+            (pl.col("tenor") == "5Y")
+            & (pl.col("country") == "United States")
+            & pl.col("riskypv01").is_not_null()
+        )
+        .group_by("date", "ticker")
+        .agg(pl.col("riskypv01").sort_by("docclause", descending=True).first())
+        .collect()
+    )
+    ends = (
+        get_month_end_quotes(quotes)
+        .filter((pl.col("tenor") == "5Y") & pl.col("opens"))
+        .join(markit, on=["date", "ticker"])
+    )
+    dates = ends["date"].unique().sort()
+    discount = calc_discount_factors(
+        load_fed_yield_curve(), load_fred(), dates.to_pandas()
+    ).to_numpy()
+    rows = np.searchsorted(dates.to_numpy(), ends["date"].to_numpy())
+    ours = calc_risky_duration(ends["parspread"].to_numpy(), discount[rows], 5)
+    above_coupon = pl.col("parspread") - 0.05
+    ends = ends.with_columns(
+        ours=above_coupon * pl.Series(ours), markit=above_coupon * pl.col("riskypv01")
+    )
+    pairs = ends.join(
+        ends.with_columns(pl.col("Month").dt.offset_by("-1mo")),
+        on=["ticker", "Month"],
+        suffix="_next",
+    ).filter(pl.col("parspread").is_between(0.03, 0.30))
+    assert len(pairs) > 5_000
+    a = pairs["ours"] - pairs["ours_next"]
+    b = pairs["markit"] - pairs["markit_next"]
+    assert np.corrcoef(a, b)[0, 1] > 0.95
+    assert abs((a - b).mean()) < 0.002  # a month; the standard deviation is about 6%
+
+
+def test_the_history_was_relabelled_after_the_papers(raw):
+    """
+    The clause XR14 belongs to contracts from September 2014 on. Nearly all older quotes
+    have it, so Markit rebuilt the history after Palhares (2014) pulled it. If this fails,
+    the vintage has changed again: compare the results with the notes.
+    """
+    old = raw.filter((pl.col("tenor") == "5Y") & (pl.col("date") < pl.datetime(2014, 9, 1)))
+    share = old.select((pl.col("docclause") == "XR14").mean()).collect().item()
+    assert share > 0.95
 
 
 def test_posted_portfolios_are_the_file_we_know(data):

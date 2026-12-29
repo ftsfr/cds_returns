@@ -1,19 +1,31 @@
 """
-Calculate monthly excess returns to selling CDS protection, as in Palhares (2014).
+Calculate monthly excess returns to selling CDS protection.
 
-One month of selling a contract with N years to maturity, struck at the spread S0 at
-the end of month t-1 and valued at the end of month t (Palhares, equations 1 and 2):
+The design is that of Palhares (2014): sell a contract with N years to maturity at the
+end of month t-1, and value it at the end of month t. The contract is the one that was
+traded at the time. It pays a fixed coupon C, and the difference to the spread is paid
+upfront:
+
+    U = (S - C) * RD                             upfront payment to the seller
+    return = C/12 + U0 * (1 + r/12) - U1
+
+- S0, S1: the spread at the end of month t-1, and at the end of month t for the maturity
+  that is left, N years less one month, interpolated between two tenors
+- RD0, RD1: the risky durations for the same dates, maturities and spreads
+- r: the 3-month Treasury bill rate, earned on the upfront payment
+- C: 5% a year for risky names. For the others 1% since April 2009, and before that the
+  spread itself, so that nothing was paid upfront (Palhares, section 2.3)
+
+If the company defaults, the return is U0 * (1 + r/12) less the loss given default, from
+the auction that settled the contracts.
+
+Palhares (equations 1 and 2) treats all contracts as if nothing was paid upfront:
 
     return = S0/12 - (S1 - S0) * RD1
 
-- S0/12: the premium of one month
-- S1: the spread at the end of month t for the maturity that is left, N years less one
-  month, interpolated between two tenors
-- RD1: the risky duration at the end of month t, for the same maturity and spread
-
-The risky duration falls when the spread rises, so this loss cannot pass the loss given
-default. If the company defaults, the return is minus the loss given default, from the
-auction that settled the contracts (Palhares, section 2.3).
+He calls it an approximation. For spreads to 10% the two agree closely. For a distressed company nobody trades such a
+contract, and its return has no sensible limit: a spread that falls from 200% gives a
+"gain" of 300% in a month. `par_return` has these returns, for the comparison with him.
 
 He, Kelly, and Manela (2017) use the duration of the day before, daily returns
 and no change of maturity: see replicate_hkm.py.
@@ -53,10 +65,13 @@ TENOR_YEARS = {"3Y": 3, "5Y": 5, "7Y": 7, "10Y": 10}
 QUOTED_YEARS = {"1Y": 1, **TENOR_YEARS}
 NEXT_SHORTER = {"3Y": "1Y", "5Y": "3Y", "7Y": "5Y", "10Y": "7Y"}
 LOSS_GIVEN_DEFAULT = 0.6
+# Coupons of traded contracts: Palhares (2014, section 2.3) and the ISDA protocol of 2009
+SAFE_COUPON, RISKY_COUPON = 0.01, 0.05
+FIXED_COUPONS_START = pd.Timestamp("2009-04-08")
 
 # Our choices; the paper does not state them (see "Where we deviate" in the notes)
 FORMATION_WINDOW_DAYS = 7  # the opening quote is at most this far from month-end
-MAX_FORMATION_SPREAD = 0.10  # names above this 5Y spread are not put in a portfolio
+PALHARES_MAX_SPREAD = 0.10  # only in the comparison with Palhares: see the notes
 MAX_CURVE_RATIO = 3  # a 3Y, 7Y or 10Y spread within this factor of the 5Y spread
 MAX_SILENT_DAYS = 90  # a default counts if the name was quoted this shortly before it
 MAX_CURVE_AGE_DAYS = 7  # Treasury curves are carried forward over holidays only
@@ -178,20 +193,93 @@ def get_month_end_quotes(quotes):
     )
 
 
-def calc_monthly_contract_returns(month_ends, raw_rates, short_rates):
+def _risky_durations(contracts, spread, raw_rates, short_rates, months_gone=0):
+    """Risky duration of each contract on its `date`, at `spread` (a column name)."""
+    dates = contracts["date"].unique().sort()
+    discount_factors = calc_discount_factors(
+        raw_rates, short_rates, dates.to_pandas()
+    ).values
+    risky_duration = np.empty(len(contracts))
+    spread = contracts[spread].to_numpy()
+    rows = np.searchsorted(dates.to_numpy(), contracts["date"].to_numpy())
+    tenors = contracts["tenor"].to_numpy()
+    for tenor, years in TENOR_YEARS.items():
+        is_tenor = tenors == tenor
+        discount = discount_factors[rows[is_tenor]]
+        full = calc_risky_duration(spread[is_tenor], discount, years)
+        # Take away the last months of premiums
+        survival = (1 + spread[is_tenor] / (4 * LOSS_GIVEN_DEFAULT)) ** (-4 * years)
+        gone = survival * discount[:, 4 * years - 1] * months_gone / 12
+        risky_duration[is_tenor] = full - gone
+    return pl.Series("risky_duration", risky_duration)
+
+
+def contract_coupon(spread, date):
+    """
+    The coupon of a contract that starts on `date` (both are polars columns).
+
+    Risky names, with a spread nearer to 5% than to 1%, have a coupon of 5%. The others
+    have 1%, and before the standard coupons of April 2009 their own spread.
+    """
+    return (
+        pl.when(spread > (SAFE_COUPON + RISKY_COUPON) / 2)
+        .then(RISKY_COUPON)
+        .when(date < FIXED_COUPONS_START)
+        .then(spread)
+        .otherwise(SAFE_COUPON)
+    )
+
+
+def calc_openings(month_ends, raw_rates, short_rates):
+    """
+    The positions that open at the end of a month, stamped with the month of the return.
+
+    `upfront` is what the seller has from the upfront payment one month later, with
+    interest. It is negative when the coupon is above the spread, and then the seller pays.
+    """
+    opening = month_ends.filter(
+        pl.col("opens") & pl.col("tenor").is_in(list(TENOR_YEARS))
+    )
+    bill = (
+        pl.from_pandas(
+            (short_rates["DGS3MO"].dropna() / 100).rename("bill").rename_axis("date").reset_index()
+        )
+        .with_columns(pl.col("date").cast(opening["date"].dtype))
+        .sort("date")
+    )
+    return (
+        opening.with_columns(
+            _risky_durations(opening, "parspread", raw_rates, short_rates),
+            contract_coupon(pl.col("parspread"), pl.col("date")).alias("coupon"),
+        )
+        .sort("date")
+        .join_asof(bill, on="date")
+        .select(
+            "ticker",
+            "tenor",
+            pl.col("Month").dt.offset_by("1mo"),
+            pl.col("parspread").alias("open_spread"),
+            "coupon",
+            (
+                (pl.col("parspread") - pl.col("coupon"))
+                * pl.col("risky_duration")
+                * (1 + pl.col("bill") / 12)
+            ).alias("upfront"),
+        )
+        .sort(["ticker", "tenor", "Month"])
+    )
+
+
+def calc_monthly_contract_returns(month_ends, openings, raw_rates, short_rates):
     """
     One-month excess return to selling protection, by contract (ticker and tenor).
 
     The position opens at the last quote of month t-1 and is valued at the last quote of
     month t. When the quotes stop inside month t, that is the last quote before they
     stop. A contract with no quote in month t has no return. book_defaults comes next.
+
+    `monthly_return` is for the contract as traded, `par_return` for that of Palhares.
     """
-    opening = month_ends.filter(pl.col("opens")).select(
-        "ticker",
-        "tenor",
-        pl.col("Month").dt.offset_by("1mo"),
-        pl.col("parspread").alias("open_spread"),
-    )
     shorter = month_ends.select(
         "ticker",
         pl.col("tenor").alias("shorter_tenor"),
@@ -200,7 +288,7 @@ def calc_monthly_contract_returns(month_ends, raw_rates, short_rates):
     )
     positions = (
         month_ends.filter(pl.col("tenor").is_in(list(TENOR_YEARS)))
-        .join(opening, on=["ticker", "tenor", "Month"], how="inner")
+        .join(openings, on=["ticker", "tenor", "Month"], how="inner")
         .with_columns(
             pl.col("tenor").replace_strict(NEXT_SHORTER).alias("shorter_tenor"),
             pl.col("tenor").replace_strict(TENOR_YEARS).alias("years"),
@@ -226,32 +314,21 @@ def calc_monthly_contract_returns(month_ends, raw_rates, short_rates):
         .sort(["ticker", "tenor", "Month"])
     )
 
-    dates = positions["date"].unique().sort()
-    discount_factors = calc_discount_factors(
-        raw_rates, short_rates, dates.to_pandas()
-    ).values
-    risky_duration = np.empty(len(positions))
-    spread = positions["close_spread"].to_numpy()
-    rows = np.searchsorted(dates.to_numpy(), positions["date"].to_numpy())
-    tenors = positions["tenor"].to_numpy()
-    for tenor, years in TENOR_YEARS.items():
-        is_tenor = tenors == tenor
-        discount = discount_factors[rows[is_tenor]]
-        full = calc_risky_duration(spread[is_tenor], discount, years)
-        # Take away the last month of premiums
-        survival = (1 + spread[is_tenor] / (4 * LOSS_GIVEN_DEFAULT)) ** (-4 * years)
-        risky_duration[is_tenor] = full - survival * discount[:, 4 * years - 1] / 12
-
     return positions.with_columns(
-        pl.Series("risky_duration", risky_duration)
+        _risky_durations(positions, "close_spread", raw_rates, short_rates, months_gone=1)
     ).select(
         "ticker",
         "tenor",
         "Month",
         (
+            pl.col("coupon") / 12
+            + pl.col("upfront")
+            - (pl.col("close_spread") - pl.col("coupon")) * pl.col("risky_duration")
+        ).alias("monthly_return"),
+        (
             pl.col("open_spread") / 12
             - (pl.col("close_spread") - pl.col("open_spread")) * pl.col("risky_duration")
-        ).alias("monthly_return"),
+        ).alias("par_return"),
     )
 
 
@@ -293,20 +370,20 @@ def find_defaults(cds_spreads, credit_events):
     )
 
 
-def book_defaults(contract_returns, month_ends, defaults):
+def book_defaults(contract_returns, openings, defaults):
     """
-    Set the return of the last position before a default to minus the loss.
+    The last position before a default bears the loss, and keeps the upfront payment.
 
     The last position is the one from the last month-end quote before the default. If the
     quotes stop in the middle of a month, and the default comes in a later month, nobody
     could leave that position at a month-end price, so it bears the loss. The loss
     replaces the return to the last quote, if there is one. Quotes can go on for some
-    days after the default; the position that they would open is dropped.
+    days after the default; the position that they would open is dropped. The premium
+    from the last month-end to the default is left out: at most 0.4%.
     """
     default_month = pl.col("defaultdate").dt.truncate("1mo")
     last_positions = (
-        month_ends.filter(pl.col("opens") & pl.col("tenor").is_in(list(TENOR_YEARS)))
-        .select("ticker", "tenor", pl.col("Month").dt.offset_by("1mo"))
+        openings.select("ticker", "tenor", "Month", "upfront")
         .join(defaults, on="ticker")
         .filter(
             (pl.col("Month") <= default_month)
@@ -315,7 +392,13 @@ def book_defaults(contract_returns, month_ends, defaults):
         .sort("Month")
         .group_by("ticker", "tenor", "defaultdate")
         .last()
-        .select("ticker", "tenor", "Month", (-pl.col("loss")).alias("monthly_return"))
+        .select(
+            "ticker",
+            "tenor",
+            "Month",
+            (pl.col("upfront") - pl.col("loss")).alias("monthly_return"),
+            (-pl.col("loss")).alias("par_return"),
+        )
         .with_columns(pl.lit(True).alias("default"))
     )
     after = defaults.select("ticker", default_month.dt.offset_by("1mo").alias("Month"))
@@ -332,26 +415,26 @@ def book_defaults(contract_returns, month_ends, defaults):
     ).sort(key)
 
 
-def assign_credit_quintiles(month_ends, max_spread=MAX_FORMATION_SPREAD):
+def assign_credit_quintiles(month_ends, max_spread=None, groups=5):
     """
     Credit quintile of each ticker in each month (1 = safest, 5 = riskiest).
 
     The sort for month t uses the last 5Y quote of month t-1, so it is known before
-    the return begins. That quote must be able to open a position and be at most
-    `max_spread`.
+    the return begins. That quote must be able to open a position. No name is left out,
+    unless there is a `max_spread`. `groups=20` gives the sort of He, Kelly, and Manela.
     """
     formation = month_ends.filter(
-        (pl.col("tenor") == "5Y")
-        & pl.col("opens")
-        & (pl.col("parspread") <= max_spread)
+        (pl.col("tenor") == "5Y") & pl.col("opens")
     ).with_columns(pl.col("Month").dt.offset_by("1mo"))
+    if max_spread is not None:
+        formation = formation.filter(pl.col("parspread") <= max_spread)
 
     cuts = formation.group_by("Month").agg(
-        pl.col("parspread").quantile(q / 5, "linear").alias(f"cut{q}")
-        for q in range(1, 5)
+        pl.col("parspread").quantile(q / groups, "linear").alias(f"cut{q}")
+        for q in range(1, groups)
     )
     quintile = 1 + sum(
-        (pl.col("parspread") > pl.col(f"cut{q}")).cast(pl.Int32) for q in range(1, 5)
+        (pl.col("parspread") > pl.col(f"cut{q}")).cast(pl.Int32) for q in range(1, groups)
     )
     return (
         formation.join(cuts, on="Month")
@@ -360,7 +443,7 @@ def assign_credit_quintiles(month_ends, max_spread=MAX_FORMATION_SPREAD):
     )
 
 
-def calculate_portfolio_returns(monthly_contract_returns):
+def calculate_portfolio_returns(monthly_contract_returns, value="monthly_return"):
     """
     Equal-weight mean of the members' monthly returns, one column per portfolio.
     """
@@ -371,8 +454,8 @@ def calculate_portfolio_returns(monthly_contract_returns):
             pl.format("{}_Q{}", pl.col("tenor"), pl.col("credit_quantile")).alias("name")
         )
         .group_by(["Month", "name"])
-        .agg(pl.col("monthly_return").mean())
-        .pivot(on="name", index="Month", values="monthly_return")
+        .agg(pl.col(value).mean())
+        .pivot(on="name", index="Month", values=value)
         .sort("Month")
     )
     return portfolios.select(["Month"] + [n for n in names if n in portfolios.columns])
@@ -393,6 +476,40 @@ def scale_to_5y_volatility(portfolios):
     )
 
 
+def calculate_spread_portfolios(contract_returns, month_ends, groups=20):
+    """
+    The sort of He, Kelly, and Manela: 5Y contracts in 20 portfolios, CDS_01 the safest.
+
+    Equal-weight mean of the members' monthly returns, not scaled. Long format.
+    """
+    return (
+        contract_returns.filter(pl.col("tenor") == "5Y")
+        .drop("credit_quantile")
+        .join(assign_credit_quintiles(month_ends, groups=groups), on=["ticker", "Month"])
+        .with_columns(
+            pl.format("CDS_{}", pl.col("credit_quantile").cast(pl.String).str.zfill(2)).alias(
+                "unique_id"
+            ),
+            pl.col("Month").alias("ds"),
+        )
+        .group_by("unique_id", "ds")
+        .agg(pl.col("monthly_return").mean().alias("y"))
+        .sort("unique_id", "ds")
+    )
+
+
+def palhares_replication(contract_returns, month_ends, max_spread=PALHARES_MAX_SPREAD):
+    """
+    The 20 portfolios as close to Palhares as we get: his contract without an upfront
+    payment, and no names above a spread of 10%. For comparisons only.
+    """
+    quintiles = assign_credit_quintiles(month_ends, max_spread=max_spread)
+    returns = contract_returns.drop("credit_quantile").join(
+        quintiles, on=["ticker", "Month"], how="left"
+    )
+    return scale_to_5y_volatility(calculate_portfolio_returns(returns, "par_return"))
+
+
 def run_cds_calculation(
     raw_rates,
     short_rates,
@@ -404,7 +521,8 @@ def run_cds_calculation(
     """
     Main entry point for CDS return calculation.
 
-    Returns the monthly contract returns and the scaled monthly portfolio returns.
+    Returns the monthly contract returns, the scaled monthly portfolio returns, and the
+    month-end quotes.
     """
     quotes = select_quotes(cds_spreads, start_date, end_date)
     print(f">> {len(quotes):,} quotes")
@@ -413,12 +531,19 @@ def run_cds_calculation(
 
     month_ends = get_month_end_quotes(clean)
     defaults = find_defaults(cds_spreads, credit_events)
-    marked = calc_monthly_contract_returns(month_ends, raw_rates, short_rates)
+    openings = calc_openings(month_ends, raw_rates, short_rates)
+    marked = calc_monthly_contract_returns(month_ends, openings, raw_rates, short_rates)
     contract_returns = (
-        book_defaults(marked, month_ends, defaults)
+        book_defaults(marked, openings, defaults)
         .join(assign_credit_quintiles(month_ends), on=["ticker", "Month"], how="left")
         .select(
-            ["ticker", "tenor", "Month", "credit_quantile", "monthly_return", "default"]
+            "ticker",
+            "tenor",
+            "Month",
+            "credit_quantile",
+            "monthly_return",
+            "par_return",
+            "default",
         )
         .sort(["ticker", "tenor", "Month"])
     )
@@ -429,7 +554,7 @@ def run_cds_calculation(
         calculate_portfolio_returns(contract_returns)
     )
     print(f">> {len(portfolio_returns.columns) - 1} portfolios")
-    return contract_returns, portfolio_returns
+    return contract_returns, portfolio_returns, month_ends
 
 
 def load_portfolio(data_dir=DATA_DIR):
@@ -444,7 +569,7 @@ def load_contract_returns(data_dir=DATA_DIR):
 
 def main():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    contract_returns, portfolio_returns = run_cds_calculation(
+    contract_returns, portfolio_returns, month_ends = run_cds_calculation(
         raw_rates=pull_fed_yield_curve.load_fed_yield_curve(data_dir=DATA_DIR),
         short_rates=pull_fred.load_fred(data_dir=DATA_DIR),
         cds_spreads=pl.scan_parquet(DATA_DIR / "markit_cds.parquet"),
@@ -452,6 +577,14 @@ def main():
     )
     contract_returns.write_parquet(DATA_DIR / "markit_cds_contract_returns.parquet")
     portfolio_returns.write_parquet(DATA_DIR / "markit_cds_returns.parquet")
+    calculate_spread_portfolios(contract_returns, month_ends).write_parquet(
+        DATA_DIR / "ftsfr_cds_hkm_portfolio_returns.parquet"
+    )
+    palhares_replication(contract_returns, month_ends).unpivot(
+        index="Month", variable_name="unique_id", value_name="y"
+    ).drop_nulls().rename({"Month": "ds"}).select("unique_id", "ds", "y").sort(
+        "unique_id", "ds"
+    ).write_parquet(DATA_DIR / "cds_palhares_replication.parquet")
     print(">> Saved the contract and portfolio returns")
 
 

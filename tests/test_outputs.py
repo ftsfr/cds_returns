@@ -1,8 +1,9 @@
 """
 Do the finished datasets agree with the published numbers, and do they make sense?
 
-"Published" is Palhares (2014), table 1, for the 20 recommended portfolios, and He, Kelly,
-and Manela (2017, HKM), posted returns and tables 4 and 5, for the replication.
+"Published" is Palhares (2014), table 1, and He, Kelly, and Manela (2017, HKM), posted returns
+and tables 4 and 5. The main files (`ftsfr_*`) must be close to them. The replications, with
+choices that we make only to get closer, must be closer in what the notes say.
 """
 
 import numpy as np
@@ -27,13 +28,23 @@ def portfolios(data):
 
 
 @pytest.fixture(scope="module")
+def palhares_replication(data):
+    return load_wide(data("cds_palhares_replication.parquet"))
+
+
+@pytest.fixture(scope="module")
+def hkm_sort(data):
+    return load_wide(data("ftsfr_cds_hkm_portfolio_returns.parquet"))
+
+
+@pytest.fixture(scope="module")
 def contracts(data):
     return pd.read_parquet(data("ftsfr_cds_contract_returns.parquet"))
 
 
 @pytest.fixture(scope="module")
 def replication(data):
-    return load_wide(data("ftsfr_cds_hkm_portfolio_returns.parquet"))
+    return load_wide(data("cds_hkm_replication.parquet"))
 
 
 @pytest.fixture(scope="module")
@@ -57,6 +68,8 @@ def factors(data):
         ("ftsfr_cds_portfolio_returns", 20),
         ("ftsfr_cds_hkm_portfolio_returns", 20),
         ("ftsfr_cds_contract_returns", None),
+        ("cds_palhares_replication", 20),
+        ("cds_hkm_replication", 20),
     ],
 )
 def test_file_format(data, name, series):
@@ -69,66 +82,81 @@ def test_file_format(data, name, series):
         assert df["unique_id"].nunique() == series
 
 
-def test_no_month_is_missing(portfolios):
-    months = pd.date_range(portfolios.index[0], portfolios.index[-1], freq="MS")
-    assert portfolios.index.equals(months)
-    # In 2001 some portfolios have no member
-    assert portfolios["2002":].notna().all(axis=None)
+def test_no_month_is_missing(portfolios, hkm_sort):
+    for returns in (portfolios, hkm_sort):
+        months = pd.date_range(returns.index[0], returns.index[-1], freq="MS")
+        assert returns.index.equals(months)
+        # In 2001 some portfolios have no member
+        assert returns["2002":].notna().all(axis=None)
 
 
 # ---- Palhares (2014), table 1 ------------------------------------------------------------
 
 
-def test_replicates_the_means_of_palhares(portfolios):
-    table = palhares_table1(portfolios)
-    gap = table["mean"] - table["mean_paper"]
-    # Each of the 20 means is within one of his standard errors
-    assert (gap.abs() < table["se_paper"]).all(), table
-    # 15 basis points a year on average, for means between -17 and 597
-    assert gap.abs().mean() < 25
-    assert np.corrcoef(table["mean"], table["mean_paper"])[0, 1] > 0.98
+def test_means_are_close_to_palhares(portfolios, palhares_replication):
+    """27 basis points a year on average for our file, 15 for the replication."""
+    for returns, largest_mean_gap in [(portfolios, 35), (palhares_replication, 20)]:
+        table = palhares_table1(returns)
+        gap = table["mean"] - table["mean_paper"]
+        # Each of the 20 means is within one of his standard errors
+        assert (gap.abs() < table["se_paper"]).all(), table
+        # The means go from -17 to 597
+        assert gap.abs().mean() < largest_mean_gap
+        assert np.corrcoef(table["mean"], table["mean_paper"])[0, 1] > 0.98
 
 
-def test_replicates_the_standard_errors_of_palhares(portfolios):
-    ratio = palhares_table1(portfolios).eval("se / se_paper")
+def test_standard_errors_are_close_to_palhares(portfolios, palhares_replication):
+    ratio = palhares_table1(palhares_replication).eval("se / se_paper")
     assert ratio.between(0.85, 1.45).all(), ratio
+    # He seems to have fewer distressed names, so ours move more
+    ratio = palhares_table1(portfolios).eval("se / se_paper")
+    assert ratio.between(0.95, 1.65).all(), ratio
 
 
-def test_long_minus_short_contracts(portfolios):
+def test_long_minus_short_contracts(portfolios, palhares_replication):
     """
     His main result. Ours is higher in every quintile, by up to 1.2 of his standard errors.
     """
-    table = palhares_long_short(portfolios)
-    assert (table["mean"] > 0).all()
-    assert table["gap_in_se"].abs().max() < 1.5, table
+    for returns in (portfolios, palhares_replication):
+        table = palhares_long_short(returns)
+        assert (table["mean"] > 0).all()
+        assert table["gap_in_se"].abs().max() < 1.5, table
     assert (table["mean_paper"].diff().dropna() > 0).all()  # the numbers of the paper
     # The column of the paper is the difference of two others
     assert np.allclose(table["mean_paper"], PALHARES_MEAN[:, 0] - PALHARES_MEAN[:, 3], atol=0.02)
 
 
-def test_what_the_notes_say_about_the_spread_limit(data, portfolios):
-    """
-    For all names, 10% is the limit that fits best, and 8% to 15% are nearly as good. For
-    public companies, each mean is within one standard error with any limit from 8% up.
-    """
+@pytest.fixture(scope="module")
+def limits(data):
+    """Results by limit on the spread, for each contract, all names, defaults booked."""
     path = data("spread_limits.csv", folder="_output")
-    table = pd.read_csv(path, keep_default_na=False).query("defaults == 'yes'")
-    assert len(table) == 20
-    everyone = table[table["names"] == "all"].set_index("limit")
-    assert everyone["mean_gap"].idxmin() == "10%"
-    assert (everyone.loc[["8%", "12%", "15%"], "mean_gap"] < 25).all(), everyone
-    public = table[(table["names"] == "public") & ~table["limit"].isin(["5%", "6%"])]
-    assert (public["largest_gap_in_se"] < 1).all(), public
-    # The file is not from an older version of the code
-    gap = palhares_table1(portfolios).eval("mean - mean_paper").abs().mean()
-    assert everyone.loc["10%", "mean_gap"] == pytest.approx(gap, abs=0.01)
+    table = pd.read_csv(path, keep_default_na=False)
+    assert len(table) == 44
+    table = table[(table["defaults"] == "yes") & (table["names"] == "all")]
+    return {c: t.set_index("limit") for c, t in table.groupby("contract")}
 
 
-def test_booking_defaults_brings_us_closer_without_a_limit(data):
-    path = data("spread_limits.csv", folder="_output")
-    table = pd.read_csv(path, keep_default_na=False).query("limit == 'none'")
-    gap = table.pivot(index="names", columns="defaults", values="mean_gap")
-    assert (gap["yes"] < 0.8 * gap["no"]).all(), table
+def test_no_spread_limit_is_needed_for_the_traded_contract(limits):
+    """
+    This is why the main file drops no names: from a limit of 8% to none, nothing much
+    changes. Without an upfront payment the riskiest names take over.
+    """
+    wide = ["8%", "10%", "12%", "15%", "20%", "30%", "50%", "none"]
+    traded, par = limits["traded"].loc[wide], limits["par"].loc[wide]
+    assert (traded["largest_gap_in_se"] < 0.8).all(), traded
+    assert np.ptp(traded["mean_5Y_Q5"]) < 120, traded
+    assert np.ptp(par["mean_5Y_Q5"]) > 300, par
+    assert par.loc["none", "largest_gap_in_se"] > 1.5
+
+
+def test_limit_file_is_not_from_an_older_version(limits, portfolios, palhares_replication):
+    for returns, contract, limit in [
+        (portfolios, "traded", "none"),
+        (palhares_replication, "par", "10%"),
+    ]:
+        gap = palhares_table1(returns).eval("mean - mean_paper").abs().mean()
+        assert limits[contract].loc[limit, "mean_gap"] == pytest.approx(gap, abs=0.01)
+    assert limits["par"]["mean_gap"].idxmin() == "10%"  # his table fits best there
 
 
 def test_short_tenors_earn_more_and_risky_names_earn_more(portfolios):
@@ -176,8 +204,25 @@ def test_replication_gives_table_4(replication, posted, factors):
     assert tables["price of capital risk"] > 5  # table 5: 11.08, here 7.8
 
 
-def test_the_six_percent_rule_is_needed(data, posted):
-    """Without it the risky portfolios are far more volatile than the posted ones."""
+def test_our_returns_in_their_sort(hkm_sort, posted, factors):
+    """
+    With all names and all losses, and no rule taken from their data, we are as close in
+    correlation as the replication. The riskiest portfolios move more than theirs.
+    """
+    table = compare_with_posted(hkm_sort, posted)
+    assert table["correlation"].mean() > 0.86  # 0.89, the same as the replication
+    assert table["correlation"].min() > 0.70  # portfolio 20
+    safe = (table["volatility"] / table["volatility_posted"]).iloc[:7]
+    assert safe.between(0.8, 1.25).all(), table
+    risky = (table["volatility"] / table["volatility_posted"]).iloc[15:]
+    assert risky.between(1.3, 2.0).all(), table
+    tables = hkm_tables(hkm_sort.loc[posted.index], factors)
+    assert tables["dispersion of mean excess returns"] == pytest.approx(0.52, abs=0.08)
+    assert tables["mean beta on capital"] == pytest.approx(0.06, abs=0.03)
+
+
+def test_their_formula_needs_a_filter(data, posted):
+    """Their formula with all quotes: the risky portfolios are far too volatile."""
     all_quotes = pd.read_parquet(data("hkm_portfolios_all_quotes.parquet"))
     table = compare_with_posted(all_quotes, posted)
     assert table.loc["CDS_20", "volatility"] > 2 * table.loc["CDS_20", "volatility_posted"]
@@ -193,9 +238,26 @@ def flagged(data):
 
 
 def test_nobody_loses_more_than_the_loss_given_default(flagged):
+    """And no gain is above the most that is paid upfront, plus some premium."""
     defaults = flagged[flagged["default"]]
-    assert flagged.loc[~flagged["default"], "monthly_return"].min() > -0.6
-    assert defaults["monthly_return"].between(-1, 0).all()
+    alive = flagged.loc[~flagged["default"], ["monthly_return", "par_return"]]
+    assert (alive.min() > -0.6).all()
+    assert alive["monthly_return"].max() < 0.75
+    assert alive["par_return"].max() > 4  # why the main file does not use this contract
+    assert defaults["par_return"].between(-1, 0).all()
+    # A safe name pays its coupon upfront as well (Lehman: a spread below 5%)
+    assert defaults["monthly_return"].between(-1, 0.6).all()
+
+
+def test_defaults_were_mostly_expected(flagged):
+    """
+    The month before a default, the spread was wide and the seller had received a lot. So
+    most sellers lose far less than the loss given default, and some gain.
+    """
+    five = flagged[flagged["default"] & (flagged["tenor"] == "5Y")]
+    assert -0.80 < five["par_return"].mean() < -0.60  # auctions: 71%
+    assert -0.35 < five["monthly_return"].mean() < -0.15
+    assert (five["monthly_return"] > 0).mean() < 0.2
 
 
 @pytest.mark.parametrize(
@@ -205,31 +267,36 @@ def test_nobody_loses_more_than_the_loss_given_default(flagged):
 def test_known_defaults_are_booked(flagged, ticker, month, loss):
     rows = flagged[(flagged["ticker"] == ticker) & flagged["default"]]
     assert len(rows) >= 3
-    assert (rows["monthly_return"] + loss).abs().max() < 1e-9
+    assert (rows["par_return"] + loss).abs().max() < 1e-9
     assert (pd.Timestamp(month) - rows["Month"]).dt.days.between(0, 31).all()
 
 
 def test_defaults_come_in_bad_years(flagged):
-    """More names default in 2009 than in any other year. Few are in a portfolio."""
+    """More names default in 2009 than in any other year. Nearly all are in a portfolio."""
     five = flagged[flagged["default"] & (flagged["tenor"] == "5Y")]
     assert 50 < len(five) < 120
     assert five["Month"].dt.year.mode()[0] == 2009
-    assert five["credit_quantile"].notna().sum() < 10
+    assert five["credit_quantile"].notna().mean() > 0.95
+    assert (five["credit_quantile"] == 5).mean() > 0.9
 
 
-@pytest.mark.parametrize("tenor,years", [("3Y", 3), ("5Y", 5), ("7Y", 7), ("10Y", 10)])
-def test_members_of_a_portfolio_never_gain_too_much(flagged, tenor, years):
-    """
-    Members start with a 5Y spread of at most 10%. If a 10% spread goes away, the gain is
-    at most 10% for each year. More means that a bad quote came through.
-    """
-    members = flagged[flagged["tenor"] == tenor].dropna(subset=["credit_quantile"])
-    assert members["monthly_return"].max() < 0.10 * years
+def test_no_name_is_dropped_for_its_spread(flagged):
+    """Every return of a 5Y contract is in a portfolio."""
+    five = flagged[flagged["tenor"] == "5Y"]
+    assert five["credit_quantile"].notna().all()
+
+
+def test_traded_and_par_contracts_agree_below_distress(flagged):
+    """In the riskiest quintile they do not: a few distressed names dominate there."""
+    five = flagged[(flagged["tenor"] == "5Y") & ~flagged["default"]]
+    for quintile, floor in [(1, 0.98), (2, 0.98), (3, 0.98), (4, 0.98)]:
+        q = five[five["credit_quantile"] == quintile]
+        assert q["monthly_return"].corr(q["par_return"]) > floor, quintile
 
 
 def test_large_contract_returns_are_rare(contracts):
     """More than 50% in a month happens only to names that were close to default."""
-    assert (contracts["y"].abs() > 0.5).mean() < 0.001
+    assert (contracts["y"].abs() > 0.5).mean() < 0.0001
     assert contracts["y"].abs().median() < 0.005
 
 

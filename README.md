@@ -2,7 +2,7 @@
 
 Monthly excess returns to selling protection on US companies with single-name credit default swaps (CDS), from 2001 to 2023.
 
-**Replication.** The portfolios follow Palhares (2014) and replicate his Table 1: each of the 20 average returns is within one of his standard errors, with a limit on the spread that is our choice. A second file replicates the CDS portfolios of He, Kelly, and Manela (2017), Table 4, with a mean correlation of 0.89 with the returns that they post (see the [replication notes](docs_src/replication_notes.md#comparison-with-palhares-2014)).
+**Replication.** The portfolios follow Palhares (2014), Table 1: each of the 20 average returns is within one of his standard errors. A second file has the 20 portfolios of He, Kelly, and Manela (2017), Table 4, with a mean correlation of 0.89 with the returns that they post. Where our method differs from the papers, the [replication notes](docs_src/replication_notes.md#where-we-deviate-and-why) say why.
 
 ## What you get
 
@@ -10,7 +10,8 @@ Monthly excess returns to selling protection on US companies with single-name cr
 |---|---|
 | `ftsfr_cds_portfolio_returns.parquet` | 20 portfolios: 3, 5, 7 and 10 years by credit quintile, Q1 (safest) to Q5 (riskiest) |
 | `ftsfr_cds_contract_returns.parquet` | One series per contract (`ticker_tenor`) |
-| `ftsfr_cds_hkm_portfolio_returns.parquet` | Replication of the 20 portfolios of He, Kelly, and Manela, for comparisons with their paper only |
+| `ftsfr_cds_hkm_portfolio_returns.parquet` | 20 portfolios of 5-year contracts by spread, `CDS_01` (safest) to `CDS_20` (riskiest), as in He, Kelly, and Manela |
+| `cds_palhares_replication.parquet`, `cds_hkm_replication.parquet` | The two sets of portfolios with choices that get closer to the papers. For comparisons only |
 
 Columns: `unique_id`, `ds` (first day of the month) and `y` (return, as a decimal).
 
@@ -49,18 +50,18 @@ has revised its data.
 - **Returns are already in excess of the riskless rate.** A CDS needs no funding, so do not subtract the rate again.
 - **`ds` is the first day of the month in which the return is earned.**
 - **Losses at default are included from 2005,** when the auctions that settle these contracts begin.
-- **Portfolios are scaled to equal volatility within a quintile** with a number from the full sample, which is not known in real time.
-- **Names with a 5-year spread above 10% are not in the portfolios.** They are in the contract file, where their returns are not reliable.
-- **Do not use the He, Kelly, and Manela file as a benchmark for performance.** To match their returns, some losses have to be left out ([why](docs_src/replication_notes.md#comparison-with-he-kelly-and-manela-2017)).
+- **The return is that of the contract that is traded,** with a fixed coupon and an upfront payment. It is close to the usual formula for spreads to 10%, and very different for distressed names.
+- **No name is left out for its spread.** Expect large moves in the riskiest portfolios.
+- **The portfolios by tenor are scaled to equal volatility within a quintile** with a number from the full sample, which is not known in real time.
 - **In 2001 there are few names,** and a portfolio can have only one member.
 
 ## Method
 
 1. Take the par spreads of US names on senior unsecured debt with at least 3 contributors.
-2. Compute the seller's return over the month: the premium earned, less the change in the spread times the risky duration. If the company defaults, the return is minus the loss given default.
+2. Compute the seller's return over the month: the coupon, plus the upfront payment received at the start, less the one paid to leave the contract. If the company defaults, the seller keeps the upfront payment and pays the loss given default.
 3. Sort names each month on their 5-year spread at the end of the month before, and average the returns of each group.
 
-The method is that of Palhares (2014). The [replication notes](docs_src/replication_notes.md#where-we-deviate-and-why) list where we deviate, and why.
+The sort is that of Palhares (2014). The [replication notes](docs_src/replication_notes.md#where-we-deviate-and-why) list where we deviate, and why.
 
 ## Data sources
 

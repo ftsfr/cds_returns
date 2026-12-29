@@ -1,7 +1,8 @@
 """
 Replicate the 20 CDS portfolios that He, Kelly, and Manela (2017, HKM) post.
 
-This is the replication, not the version to use: see "Where we deviate" in the notes.
+This is the replication, not the version to use. `ftsfr_cds_hkm_portfolio_returns` has
+the same 20 portfolios with all quotes and all losses: see "Where we deviate" in the notes.
 
 HKM (section 3.1.2) sort single names into 20 portfolios on the spread, with 5Y
 contracts only. The daily excess return to selling protection is
@@ -123,7 +124,7 @@ def main():
     returns = calc_hkm_portfolios(spreads, discount_factors)
     long = returns.stack().rename("y").rename_axis(["ds", "unique_id"]).reset_index()
     long = long[["unique_id", "ds", "y"]].sort_values(["unique_id", "ds"])
-    path = DATA_DIR / "ftsfr_cds_hkm_portfolio_returns.parquet"
+    path = DATA_DIR / "cds_hkm_replication.parquet"
     long.reset_index(drop=True).to_parquet(path, index=False)
     print(f">> Saved {path.name}: {long['unique_id'].nunique()} portfolios")
 

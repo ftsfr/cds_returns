@@ -22,7 +22,7 @@ DATA_DIR = BASE_DIR / "_data"
 """
 ## Data Overview
 
-The returns and the portfolios are those of Palhares (2014):
+The portfolios are those of Palhares (2014), with the returns of the contract that is traded:
 
 - **20 portfolios**: 4 tenors (3Y, 5Y, 7Y, 10Y) × 5 credit quintiles (Q1-Q5)
 - **Tenor**: CDS contract maturity
@@ -31,13 +31,14 @@ The returns and the portfolios are those of Palhares (2014):
 ### CDS Return Formula
 
 $$
-\\text{Return} = \\frac{S_0}{12} - (S_1 - S_0) \\times \\text{RD}_1
+\\text{Return} = \\frac{C}{12} + U_0 \\left(1 + \\frac{r}{12}\\right) - U_1, \\qquad U = (S - C) \\times \\text{RD}
 $$
 
 Where:
+- $C$ is the coupon of the contract, and $U$ the upfront payment to the seller, with interest at the bill rate $r$
 - $S_0$ is the spread at the end of the month before, and $S_1$ the spread at the end of the month for the maturity that is left
-- First term: Premium that the seller of protection earns in one month
-- Second term: Loss of the seller when the spread rises (RD is the risky duration at the end of the month)
+- RD is the risky duration on the same date
+- At a default the seller keeps $U_0$ and pays the loss given default
 
 ### Data Sources
 
@@ -50,7 +51,8 @@ Where:
 """
 ## Comparison with the Papers
 
-Means and standard errors next to table 1 of Palhares (2014), in basis points a year:
+Means and standard errors next to table 1 of Palhares (2014), in basis points a year. The columns
+`_replication` use his formula and leave out names above a spread of 10%, which gets closer to his table:
 """
 
 # %%
