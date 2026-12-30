@@ -19,6 +19,7 @@ Columns of the `ftsfr_` files: `unique_id`, `ds` (first day of the month) and `y
 You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and a WRDS account with Markit CDS. Keep your WRDS password in `~/.pgpass`.
 
 ```bash
+uv tool install chartbook-cli  # once, for every project
 git clone https://github.com/ftsfr/cds_returns.git
 cd cds_returns
 cp .env.example .env
